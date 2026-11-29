@@ -1,0 +1,8 @@
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.env
+# datos cargados desde /admin (contienen la API key en config.json)
+data/*.json
+data/*.tmp

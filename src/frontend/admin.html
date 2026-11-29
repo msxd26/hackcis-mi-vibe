@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camino Real · Datos</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body>
+  <div class="admin">
+    <header>
+      <h1 class="brand">🧭 Camino Real · Panel de datos</h1>
+      <div class="toolbar" style="margin:0">
+        <label for="token" class="help">Token admin (si está configurado)</label>
+        <input id="token" type="password" placeholder="ADMIN_TOKEN" style="padding:.4rem .6rem;border-radius:8px;border:1px solid var(--border);background:var(--bg)">
+        <a class="btn small" href="/" target="_blank" rel="noopener">Abrir chatbot ↗</a>
+      </div>
+    </header>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab" role="tab" data-tab="estado" aria-selected="true">Estado</button>
+      <button class="tab" role="tab" data-tab="carreras" aria-selected="false">Carreras</button>
+      <button class="tab" role="tab" data-tab="perfiles" aria-selected="false">Perfiles</button>
+      <button class="tab" role="tab" data-tab="config" aria-selected="false">Configuración</button>
+    </nav>
+
+    <section class="panel" id="view" role="tabpanel"></section>
+  </div>
+  <script src="/static/js/admin.js"></script>
+</body>
+</html>
