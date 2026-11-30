@@ -1,0 +1,73 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/forms';
+
+/* Modo oscuro por clase (como Prompto), alternable desde la barra lateral */
+@custom-variant dark (&:is(.dark *));
+
+/* Sistema visual de spec-ui-ux.md. Los tonos de texto (alta/media/baja) son más oscuros
+   que los de las barras para cumplir contraste AA (4.5:1). */
+@theme {
+  --font-sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --color-brand-50: #EEF2FF;
+  --color-brand-100: #E0E7FF;
+  --color-brand-300: #A5B4FC;
+  --color-brand-400: #818CF8;
+  --color-brand-500: #6366F1;
+  --color-brand-600: #4F46E5;
+  --color-brand-700: #4338CA;
+  --color-brand-900: #1E1B4B;
+  --color-ink: #1F2937;
+  --color-ink-soft: #6B7280;
+  --color-surface-bg: #F9FAFB;
+  --color-alta: #047857;
+  --color-alta-bar: #10B981;
+  --color-alta-bg: #D1FAE5;
+  --color-media: #B45309;
+  --color-media-bar: #F59E0B;
+  --color-media-bg: #FEF3C7;
+  --color-baja: #B91C1C;
+  --color-baja-bar: #EF4444;
+  --color-baja-bg: #FEE2E2;
+}
+
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--color-gray-200, currentcolor); }
+  .dark *, .dark ::after, .dark ::before { border-color: var(--color-gray-700); }
+  :focus-visible { outline: 3px solid var(--color-brand-600); outline-offset: 2px; }
+  .dark :focus-visible { outline-color: var(--color-brand-300); }
+  button, [role=button] { cursor: pointer; }
+}
+
+@layer components {
+  /* botones táctiles de 44 px (spec: mobile-first) */
+  .btn { @apply inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-brand-600 bg-white px-5 py-2 text-sm font-semibold text-brand-700 transition hover:bg-brand-50 disabled:cursor-default disabled:opacity-45 dark:border-brand-400 dark:bg-transparent dark:text-brand-300 dark:hover:bg-brand-900/40; }
+  .btn-primary { @apply border-brand-600 bg-brand-600 text-white hover:bg-brand-700 dark:border-brand-400 dark:bg-brand-400 dark:text-gray-950 dark:hover:bg-brand-300; }
+  .btn-danger { @apply border-red-600 text-red-700 hover:bg-red-50 dark:border-red-400 dark:text-red-300 dark:hover:bg-red-950/40; }
+  .card { @apply rounded-2xl border border-gray-200 bg-white p-4 shadow-sm dark:border-gray-700 dark:bg-gray-900; }
+  .chip { @apply min-h-11 rounded-full border border-dashed border-brand-600 px-4 py-2 text-sm text-brand-700 hover:bg-brand-50 dark:border-brand-400 dark:text-brand-300 dark:hover:bg-brand-900/40; }
+  .badge { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold; }
+  .badge-alta { @apply bg-alta-bg text-alta dark:bg-emerald-950 dark:text-emerald-300; }
+  .badge-media { @apply bg-media-bg text-media dark:bg-amber-950 dark:text-amber-300; }
+  .badge-baja { @apply bg-baja-bg text-baja dark:bg-red-950 dark:text-red-300; }
+  .field-input { @apply w-full rounded-lg border-gray-300 bg-white text-sm dark:border-gray-600 dark:bg-gray-800; }
+  .muted { @apply text-ink-soft dark:text-gray-400; }
+}
+
+/* contenido Markdown de los mensajes del bot */
+.md p { margin: 0; }
+.md p + p, .md ul, .md ol { margin-top: .5rem; }
+.md ul { list-style: disc; padding-left: 1.25rem; }
+.md strong { font-weight: 700; }
+.md a { color: var(--color-brand-600); text-decoration: underline; }
+
+@keyframes cr-blink { 0%, 80%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
+.cr-dot { animation: cr-blink 1s infinite ease-in-out; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+@media print {
+  body * { visibility: hidden; }
+  .print-target, .print-target * { visibility: visible; }
+  .print-target { position: absolute; inset: 0 auto auto 0; width: 100%; }
+  .print-target .no-print { display: none; }
+}

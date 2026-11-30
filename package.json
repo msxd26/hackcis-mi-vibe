@@ -1,0 +1,16 @@
+{
+  "name": "mi-vibe",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Monorepo de Camino Real: backend Flask (motor de recomendación + Gemini) y frontend Angular.",
+  "engines": {
+    "node": "^22.22.3 || >=24.15.0"
+  },
+  "scripts": {
+    "setup": "node scripts/mi-vibe.mjs setup",
+    "dev": "node scripts/mi-vibe.mjs dev",
+    "build": "npm --prefix frontend run build",
+    "start": "node scripts/mi-vibe.mjs start",
+    "test": "node scripts/mi-vibe.mjs test"
+  }
+}

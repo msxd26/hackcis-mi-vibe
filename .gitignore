@@ -1,8 +1,22 @@
+# ---------------------------------------------------------------- backend (Python)
+backend/.venv/
 venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 .env
-# datos cargados desde /admin (contienen la API key en config.json)
-data/*.json
-data/*.tmp
+# datos cargados desde /admin (config.json contiene la API key de Gemini)
+backend/data/*.json
+backend/data/*.tmp
+
+# ---------------------------------------------------------------- frontend (Angular)
+node_modules/
+frontend/dist/
+frontend/out-tsc/
+frontend/.angular/
+npm-debug.log
+
+# ---------------------------------------------------------------- editor / sistema
+.vscode/
+.idea/
+.DS_Store
