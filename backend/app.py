@@ -1,4 +1,4 @@
-"""API REST de Camino Real (monorepo mi-vibe) + servidor del frontend Angular compilado.
+"""API REST de PathFinder (monorepo mi-vibe) + servidor del frontend Angular compilado.
 
 En producción un solo proceso sirve la app (frontend/dist) y /api/*: sin CORS ni dos despliegues.
 En desarrollo, Angular corre aparte (`npm run dev`) y llama a /api por proxy.
@@ -88,10 +88,11 @@ def recommendations():
 
 @app.get("/api/carreras/<cid>")
 def carrera(cid):
-    c = next((x for x in storage.get_carreras() if x.get("id") == cid), None)
+    carreras = storage.get_carreras()
+    c = next((x for x in carreras if x.get("id") == cid), None)
     if not c:
         return jsonify({"error": "No encontrada"}), 404
-    return jsonify(chatbot_engine.details_payload(c)["data"])
+    return jsonify(chatbot_engine.details_payload(c, carreras)["data"])
 
 
 @app.post("/api/compare")

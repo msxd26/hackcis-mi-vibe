@@ -80,14 +80,14 @@ switch (cmd) {
   case 'dev':
     children.push(launch('api', '35', python(), [join('backend', 'app.py')]));
     children.push(launch('web', '36', ...npm(['--prefix', 'frontend', 'start'])));
-    console.log('Camino Real en desarrollo → http://localhost:4300  (admin: /admin) · Ctrl+C para salir');
+    console.log('PathFinder en desarrollo → http://localhost:4300  (admin: /admin) · Ctrl+C para salir');
     break;
   case 'start':
     if (!existsSync(join(ROOT, 'frontend', 'dist', 'camino-real', 'browser', 'index.html'))) {
       console.warn('⚠️  Falta el build del frontend: ejecuta `npm run build` primero.');
     }
     children.push(launch('api', '35', python(), [join('backend', 'app.py')]));
-    console.log('Camino Real → http://localhost:5000  (admin: /admin) · Ctrl+C para salir');
+    console.log('PathFinder → http://localhost:5000  (admin: /admin) · Ctrl+C para salir');
     break;
   case 'test':
     run(python(), ['-m', 'pytest', join('backend', 'tests'), '-q', ...process.argv.slice(3)]);

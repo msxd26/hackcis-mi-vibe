@@ -1,11 +1,13 @@
-import { Component, ElementRef, afterNextRender, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { SendRequest } from '../../core/types';
 import { SessionService } from '../../services/session.service';
-import { CompatCardComponent } from '../../components/compat-card.component';
-import { CompatPanelComponent } from '../../components/compat-panel.component';
 import { ComparisonComponent } from '../../components/comparison.component';
 import { DetailsCardComponent } from '../../components/details-card.component';
+import { DiscoveryComponent } from '../../components/discovery.component';
+import { InfluencesComponent } from '../../components/influences.component';
+import { SignalsPanelComponent } from '../../components/signals-panel.component';
+import { VoiceService } from '../../services/voice.service';
 import { FamilySummaryComponent } from '../../components/family-summary.component';
 import { MarkdownPipe } from '../../components/markdown.pipe';
 import { ProgressStepsComponent } from '../../components/progress-steps.component';
@@ -15,28 +17,37 @@ import { SobremesaFormComponent } from '../../components/sobremesa-form.componen
 import { SobremesaComponent } from '../../components/sobremesa.component';
 import { isDemoMode } from '../../core/format';
 
-/** Chat del estudiante (Req 1-10 + spec «versión ganadora»). */
+/**
+ * Conversación de PathFinder: por voz (principal) o texto. Descubrimiento personal primero
+ * (señales en vivo, «Esto descubrimos sobre ti»), caminos compatibles después.
+ */
 @Component({
   selector: 'cr-chat-page',
   imports: [
-    FormsModule, MarkdownPipe, ProgressStepsComponent, CompatPanelComponent, RecCardsComponent, DetailsCardComponent,
-    ComparisonComponent, RoadmapComponent, CompatCardComponent, FamilySummaryComponent, SobremesaFormComponent,
-    SobremesaComponent,
+    FormsModule, MarkdownPipe, ProgressStepsComponent, SignalsPanelComponent, RecCardsComponent, DetailsCardComponent,
+    ComparisonComponent, RoadmapComponent, FamilySummaryComponent, SobremesaFormComponent, SobremesaComponent,
+    DiscoveryComponent, InfluencesComponent,
   ],
   template: `
     <div class="mx-auto flex h-[calc(100dvh-3.5rem)] max-w-3xl flex-col">
-      <!-- dónde estás + compatibilidad en vivo -->
+      <!-- dónde estás + lo que voy descubriendo de ti -->
       <div class="border-b border-gray-200 bg-white px-4 pb-3 pt-2 dark:border-gray-800 dark:bg-gray-900">
         <div class="relative">
           <div class="[&_p]:truncate [&_p]:pr-28"><cr-progress-steps [progress]="s.progress()" /></div>
           <div class="absolute -top-2.5 right-0 flex">
+            @if (v.canSpeak) {
+              <button type="button" class="min-h-11 min-w-11 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-800"
+                      (click)="v.toggleSpeak()" [attr.aria-pressed]="v.speakReplies()"
+                      [attr.aria-label]="v.speakReplies() ? 'Dejar de leer en voz alta' : 'Leer respuestas en voz alta'"
+                      [title]="v.speakReplies() ? 'Dejar de leer en voz alta' : 'Leer respuestas en voz alta'">{{ v.speakReplies() ? '🔊' : '🔈' }}</button>
+            }
             <button type="button" class="min-h-11 rounded-lg px-2 text-sm muted hover:bg-gray-100 dark:hover:bg-gray-800"
                     (click)="go({ action: 'back', echo: '← Volver' })" [disabled]="s.busy()" aria-label="Volver un paso">← Atrás</button>
             <button type="button" class="min-h-11 min-w-11 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-800"
                     (click)="restart()" aria-label="Empezar de nuevo" title="Empezar de nuevo">↺</button>
           </div>
         </div>
-        @if (showCompat()) { <cr-compat-panel [compat]="s.compat()" [thinking]="s.busy()" /> }
+        @if (showSignals()) { <cr-signals-panel [senales]="s.senales()" [thinking]="s.busy()" /> }
       </div>
 
       @if (s.error(); as err) {
@@ -65,7 +76,8 @@ import { isDemoMode } from '../../core/format';
                 <div class="md max-w-[88%] self-start rounded-2xl rounded-bl-sm border border-gray-200 bg-white px-4 py-2.5 shadow-sm dark:border-gray-700 dark:bg-gray-900">
                   <div [innerHTML]="m.text | markdown"></div>
                   @if (demo && m.ia) { <span class="mt-1.5 block text-xs opacity-70" title="Esta respuesta la redactó Gemini con los datos de tus carreras">✨ Respondido con Gemini</span> }
-                  @if (demo && m.ia_analisis) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini interpretó lo que escribiste para entender tus intereses">✨ Gemini analizó tu respuesta</span> }
+                  @if (demo && m.ia_analisis) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini interpretó lo que contaste para descubrir señales">✨ Gemini interpretó tu respuesta</span> }
+                  @if (demo && m.ia_pregunta) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini eligió esta pregunta entre las candidatas del motor y la adaptó a lo que dijiste">✨ Pregunta elegida por Gemini</span> }
                 </div>
               }
               @if (m.payload; as p) {
@@ -74,7 +86,8 @@ import { isDemoMode } from '../../core/format';
                   @case ('details') { <cr-details-card [details]="$any(p.data)" /> }
                   @case ('comparison') { <cr-comparison [data]="$any(p.data)" (send)="go($event)" /> }
                   @case ('roadmap') { <cr-roadmap [data]="$any(p.data)" (send)="go($event)" /> }
-                  @case ('compat') { <cr-compat-card [data]="$any(p.data)" /> }
+                  @case ('discovery') { <cr-discovery [data]="$any(p.data)" [active]="i >= s.turnStart() && !s.busy()" (send)="go($event)" /> }
+                  @case ('influences') { <cr-influences [data]="$any(p.data)" /> }
                   @case ('family_summary') { <cr-family-summary [data]="$any(p.data)" /> }
                   @case ('sobremesa_form') { <cr-sobremesa-form [data]="$any(p.data)" (send)="go($event)" /> }
                   @case ('sobremesa') { <cr-sobremesa [data]="$any(p.data)" (send)="go($event)" /> }
@@ -103,16 +116,27 @@ import { isDemoMode } from '../../core/format';
             <span class="cr-dot h-2 w-2 rounded-full bg-brand-400"></span>
             <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.15s]"></span>
             <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.3s]"></span>
-            <span class="sr-only">Camino Real está escribiendo…</span>
+            <span class="sr-only">PathFinder está escribiendo…</span>
           </div>
         }
       </div>
 
-      <!-- escribir -->
-      <form class="flex gap-2 border-t border-gray-200 bg-white px-4 py-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] dark:border-gray-800 dark:bg-gray-900"
+      <!-- hablar (principal) o escribir -->
+      @if (v.error(); as verr) {
+        <p class="mx-4 mb-1 rounded-lg bg-media-bg px-3 py-1.5 text-sm text-ink dark:bg-amber-950 dark:text-amber-100" role="status">{{ verr }}</p>
+      }
+      <form class="flex items-center gap-2 border-t border-gray-200 bg-white px-4 py-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] dark:border-gray-800 dark:bg-gray-900"
             (ngSubmit)="submit()" autocomplete="off">
+        @if (v.canListen) {
+          <button type="button" class="grid h-12 w-12 shrink-0 place-items-center rounded-full text-xl text-white shadow transition"
+                  [class]="v.listening() ? 'animate-pulse bg-red-600' : 'bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:text-gray-950'"
+                  (click)="toggleMic()" [disabled]="s.busy()"
+                  [attr.aria-pressed]="v.listening()" [attr.aria-label]="v.listening() ? 'Terminar de hablar' : 'Hablar'"
+                  [title]="v.listening() ? 'Toca para terminar' : 'Toca y cuéntame con tu voz'">{{ v.listening() ? '■' : '🎙️' }}</button>
+        }
         <label for="msg" class="sr-only">Escribe tu mensaje</label>
-        <input #input id="msg" name="msg" [(ngModel)]="draft" maxlength="1000" placeholder="Escribe aquí…" [disabled]="s.busy()"
+        <input #input id="msg" name="msg" [(ngModel)]="draft" maxlength="1000" [disabled]="s.busy() || v.listening()"
+               [placeholder]="v.listening() ? (v.interim() || 'Te escucho…') : (v.canListen ? 'Habla 🎙️ o escribe aquí…' : 'Escribe aquí…')"
                class="min-h-11 min-w-0 flex-1 rounded-full border-gray-300 bg-surface-bg px-4 dark:border-gray-600 dark:bg-gray-800" />
         <button type="submit" class="btn btn-primary" [disabled]="s.busy() || !draft.trim()">Enviar</button>
       </form>
@@ -121,14 +145,15 @@ import { isDemoMode } from '../../core/format';
 })
 export class ChatPage {
   protected readonly s = inject(SessionService);
+  protected readonly v = inject(VoiceService);
   protected draft = '';
   /** ?demo=1 muestra cuándo intervino Gemini (útil ante el jurado, ruido para el estudiante). */
   protected readonly demo = isDemoMode();
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
   private readonly input = viewChild.required<ElementRef<HTMLInputElement>>('input');
-  protected readonly showCompat = computed(() => {
+  protected readonly showSignals = computed(() => {
     const step = this.s.progress()?.step ?? 1;
-    return !!this.s.compat() && step >= 2 && step <= 4;
+    return !!this.s.senales()?.length && step >= 2 && step <= 3;
   });
   private readonly wasBusy = signal(false);
 
@@ -149,7 +174,17 @@ export class ChatPage {
       if (this.wasBusy() && !busy) setTimeout(() => this.input().nativeElement.focus());
       this.wasBusy.set(busy);
     });
+    // si el estudiante habló por voz, PathFinder le responde en voz alta
+    effect(() => {
+      const batch = this.s.lastBatch();
+      untracked(() => this.v.speak(batch.map((m) => m.text ?? '').filter(Boolean).join('. ')));
+    });
     afterNextRender(() => this.input().nativeElement.focus());
+  }
+
+  toggleMic(): void {
+    if (this.v.listening()) { this.v.stop(); return; }
+    this.v.listen((text) => this.go({ message: text }));
   }
 
   go(req: SendRequest): void { void this.s.send(req); }

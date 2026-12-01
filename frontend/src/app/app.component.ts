@@ -27,7 +27,7 @@ import { ThemeService } from './services/theme.service';
     <ng-template #nav>
       <div class="flex h-16 items-center gap-2 px-6">
         <img src="favicon.svg" alt="" class="h-8 w-8" />
-        <span class="text-xl font-extrabold text-brand-700 dark:text-brand-300">Camino Real</span>
+        <span class="text-xl font-extrabold text-brand-700 dark:text-brand-300">PathFinder</span>
       </div>
       <nav class="flex flex-1 flex-col px-4 pb-4" aria-label="Principal">
         <ul class="space-y-1">
@@ -70,7 +70,7 @@ export class AppComponent {
   readonly sidebarOpen = signal(false);
   readonly title = signal('');
   readonly links = [
-    { path: '/', label: 'Orientador', icon: '🧭' },
+    { path: '/', label: 'Descubrirme', icon: '🧭' },
     { path: '/admin', label: 'Panel de datos', icon: '🗂️' },
   ];
 

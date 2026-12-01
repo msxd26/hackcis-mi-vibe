@@ -24,8 +24,8 @@ export function areaIcon(area?: string | null): string {
 
 /** Niveles en palabras (sin porcentajes: un % alto en 3 carreras no ayuda a decidir). */
 export const LEVEL: Record<Nivel, { icon: string; label: string }> = {
-  alta: { icon: '🎯', label: 'Muy afín a ti' },
-  media: { icon: '👍', label: 'Afín a ti' },
+  alta: { icon: '🎯', label: 'Muy compatible' },
+  media: { icon: '👍', label: 'Compatible' },
   baja: { icon: '🔍', label: 'Para explorar' },
 };
 
