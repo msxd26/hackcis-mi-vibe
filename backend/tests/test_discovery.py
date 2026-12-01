@@ -36,3 +36,12 @@ def test_values_learning_and_first_person():
     assert "estabilidad económica" in disc.detect_values("quiero un trabajo estable para ayudar a mi familia")
     assert disc.detect_learning("lo aprendo probando") == ["haciendo"]
     assert disc.first_person("Sueles asumir responsabilidades cuando trabajas en grupo.")== "Suelo asumir responsabilidades cuando trabajo en grupo."
+
+
+def test_career_life_uses_csv_field_or_area_context():
+    from discovery import career_life
+    base = {"id": "T1", "nombre": "Diseño Gráfico", "area": "Arte y diseño", "salidas_laborales": ["Ilustrador"]}
+    vida = career_life(base)
+    assert vida["dia"] and vida["problemas"] and vida["personas"] and vida["trabajos"] == ["Ilustrador"]
+    assert career_life({**base, "dia_a_dia": "Diseñas piezas para marcas."})["dia"] == "Diseñas piezas para marcas."
+    assert career_life({"id": "X", "nombre": "Algo", "area": "Desconocida"}) is None

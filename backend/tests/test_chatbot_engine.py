@@ -35,8 +35,17 @@ def run_sofia(ctx, answers=SOFIA):
         r = turn(r["state"], ctx, message=a)
     assert r["state"]["phase"] == "discover" and r["progress"]["step"] == 3
     r = turn(r["state"], ctx, action="confirm_profile")
-    assert r["state"]["phase"] == "ask_budget"
-    return turn(r["state"], ctx, action="budget", value=1000)
+    assert r["state"]["phase"] == "results" and r["progress"]["step"] == 4  # sin pregunta de dinero en medio
+    return r
+
+
+def share(state, ctx, budget=1000):
+    """Acto 4: la primera vez, la guía familiar pregunta el presupuesto (opcional)."""
+    r = turn(state, ctx, action="share")
+    if r["state"]["phase"] == "ask_budget":
+        assert r["progress"]["step"] == 5
+        r = turn(r["state"], ctx, action="budget", value=budget)
+    return r
 
 
 def test_full_flow(carreras, cfg):
@@ -45,20 +54,25 @@ def test_full_flow(carreras, cfg):
     assert r["state"]["phase"] == "results"
     recs = [m["payload"] for m in r["messages"] if "payload" in m][0]["data"]
     assert len(recs) >= 3
-    assert r["messages"][0]["text"].startswith("Buscando caminos compatibles")
+    assert r["messages"][0]["text"].startswith("¡Qué bueno que te reconozcas!")
     assert all(rec["porque"] for rec in recs)
+    # resultados livianos: solo los caminos (sin influencias ni roadmap todavía)
+    types = [m["payload"]["type"] for m in r["messages"] if "payload" in m]
+    assert types == ["recommendations"]
 
     r = turn(r["state"], ctx, action="details", value=recs[0]["id"])
     d = r["messages"][0]["payload"]["data"]
-    assert {"requisitos", "duracion", "costo", "salidas", "reality", "gps"} <= set(d)
+    assert {"requisitos", "duracion", "costo", "salidas", "vida", "reality", "gps"} <= set(d)
+    assert d["vida"]["dia"] and d["vida"]["personas"]
+    assert any(b["action"] == "favorite" for b in r["messages"][0]["buttons"])
     r = turn(r["state"], ctx, action="details", value=recs[1]["id"])
     assert any(b["action"] == "compare" for m in r["messages"] for b in m.get("buttons", []))
 
     r = turn(r["state"], ctx, action="priorities", value={"costo": 5, "duracion": 1, "compatibilidad": 1})
     assert "mejor ajustado" in r["messages"][0]["text"]
 
-    r = turn(r["state"], ctx, action="share")
-    summ = r["messages"][0]["payload"]["data"]
+    r = share(r["state"], ctx)
+    summ = _payload(r, "family_summary")
     assert "guía informativa" in summ["text"]
     assert 3 <= len(summ["preguntas"]) <= 5
     assert r["progress"]["step"] == 5
@@ -242,10 +256,11 @@ def test_recommendations_have_family_card_and_roadmap(carreras, cfg):
     for rec in recs:
         assert rec["tarjeta_familia"]
         assert "intereses_match" in rec and "fortalezas_match" in rec
-    rm = _payload(r, "roadmap")
+    r = share(r["state"], ctx)
+    rm = _payload(r, "roadmap")  # los próximos pasos cierran el acto familiar
     assert rm["hoy"] and rm["semana"] and rm["mes"]
     assert recs[0]["nombre"] in " ".join(rm["semana"] + rm["mes"])  # {carrera} reemplazado
-    summ = _payload(turn(r["state"], ctx, action="share"), "family_summary")
+    summ = _payload(r, "family_summary")
     assert "¿Da trabajo?" in summ["text"] and "ESTA SEMANA" in summ["text"]
     for section in ("QUIÉN SOY", "QUÉ DESCUBRIMOS", "OPCIONES PÚBLICAS", "PREGUNTAS PARA CONVERSAR EN CASA"):
         assert section in summ["text"]
@@ -357,7 +372,7 @@ def test_favorite_then_sobremesa_flow(carreras, cfg):
     assert alt and alt["id"] != "T1"
     assert next(c for c in carreras if c["id"] == alt["id"])["pension_mensual_min_soles_ref"] <= 400
 
-    guia = _payload(turn(r["state"], ctx, action="share"), "family_summary")["text"]
+    guia = _payload(turn(r["state"], ctx, action="share"), "family_summary")["text"]  # ya no pregunta presupuesto
     assert "quiero crear marcas" in guia and "LO QUE CONVERSAMOS EN FAMILIA" in guia and "S/ 400" in guia
 
 
@@ -378,3 +393,28 @@ def test_roadmap_is_short_and_personal(carreras, cfg):
     rm = bot.roadmap(st, ctx)
     assert all(len(rm[k]) <= 2 for k in ("hoy", "semana", "mes"))
     assert "Diseño Gráfico" in rm["hoy"][0] and "me encanta crear" in rm["hoy"][0]
+
+
+def test_budget_is_asked_in_family_act_and_checks_favorite(carreras, cfg):
+    ctx = make_ctx(carreras, cfg)
+    r = run_sofia(ctx)
+    r = turn(r["state"], ctx, action="favorite", value="T1")  # Diseño Gráfico desde S/ 600
+    r = turn(r["state"], ctx, action="fav_skip")
+    r = turn(r["state"], ctx, action="share")
+    assert r["state"]["phase"] == "ask_budget"
+    r = turn(r["state"], ctx, action="budget", value=500)
+    assert r["state"]["phase"] == "share" and "más de lo que pueden invertir" in r["messages"][0]["text"]
+    assert turn(r["state"], ctx, action="share")["state"]["phase"] == "share"  # no vuelve a preguntar
+
+
+def test_discovery_hides_concerns_and_adds_voice(carreras, cfg):
+    ctx = make_ctx(carreras, cfg)
+    st = at("discover", answers={
+        "t1": {"text": "me encanta dibujar", "areas": ["arte_diseno"], "keywords": ["dibuj"],
+               "fortalezas": ["comunicación visual"]},
+        "t2": {"text": "mis papás quieren que estudie medicina y mi familia dice que el arte no da plata"}})
+    bot.recompute_profile(st)
+    st["profile"]["preocupaciones"] = ["presion_familiar"]
+    data = _payload(turn(st, ctx, action="show_discovery"), "discovery")
+    assert all(d["tipo"] != "preocupacion" for d in data["descubrimientos"])
+    assert data["voz"] and "familia" in data["voz"]

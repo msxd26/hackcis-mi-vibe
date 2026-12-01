@@ -1,11 +1,10 @@
 import { Component, ElementRef, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { SendRequest } from '../../core/types';
+import { BotMessage, Discovery, SendRequest } from '../../core/types';
 import { SessionService } from '../../services/session.service';
 import { ComparisonComponent } from '../../components/comparison.component';
 import { DetailsCardComponent } from '../../components/details-card.component';
 import { DiscoveryComponent } from '../../components/discovery.component';
-import { InfluencesComponent } from '../../components/influences.component';
 import { SignalsPanelComponent } from '../../components/signals-panel.component';
 import { VoiceService } from '../../services/voice.service';
 import { FamilySummaryComponent } from '../../components/family-summary.component';
@@ -18,15 +17,15 @@ import { SobremesaComponent } from '../../components/sobremesa.component';
 import { isDemoMode } from '../../core/format';
 
 /**
- * Conversación de PathFinder: por voz (principal) o texto. Descubrimiento personal primero
- * (señales en vivo, «Esto descubrimos sobre ti»), caminos compatibles después.
+ * Conversación de PathFinder en 4 actos: me escucha → me descubro → exploro caminos → converso en casa.
+ * Por voz (principal) o texto.
  */
 @Component({
   selector: 'cr-chat-page',
   imports: [
     FormsModule, MarkdownPipe, ProgressStepsComponent, SignalsPanelComponent, RecCardsComponent, DetailsCardComponent,
     ComparisonComponent, RoadmapComponent, FamilySummaryComponent, SobremesaFormComponent, SobremesaComponent,
-    DiscoveryComponent, InfluencesComponent,
+    DiscoveryComponent,
   ],
   template: `
     <div class="mx-auto flex h-[calc(100dvh-3.5rem)] max-w-3xl flex-col">
@@ -85,9 +84,8 @@ import { isDemoMode } from '../../core/format';
                   @case ('recommendations') { <cr-rec-cards [recs]="$any(p.data)" (send)="go($event)" /> }
                   @case ('details') { <cr-details-card [details]="$any(p.data)" /> }
                   @case ('comparison') { <cr-comparison [data]="$any(p.data)" (send)="go($event)" /> }
-                  @case ('roadmap') { <cr-roadmap [data]="$any(p.data)" (send)="go($event)" /> }
+                  @case ('roadmap') { <cr-roadmap [data]="$any(p.data)" /> }
                   @case ('discovery') { <cr-discovery [data]="$any(p.data)" [active]="i >= s.turnStart() && !s.busy()" (send)="go($event)" /> }
-                  @case ('influences') { <cr-influences [data]="$any(p.data)" /> }
                   @case ('family_summary') { <cr-family-summary [data]="$any(p.data)" /> }
                   @case ('sobremesa_form') { <cr-sobremesa-form [data]="$any(p.data)" (send)="go($event)" /> }
                   @case ('sobremesa') { <cr-sobremesa [data]="$any(p.data)" (send)="go($event)" /> }
@@ -177,9 +175,15 @@ export class ChatPage {
     // si el estudiante habló por voz, PathFinder le responde en voz alta
     effect(() => {
       const batch = this.s.lastBatch();
-      untracked(() => this.v.speak(batch.map((m) => m.text ?? '').filter(Boolean).join('. ')));
+      untracked(() => this.v.speak(batch.map((m) => [m.text ?? '', ...this.spokenMoments(m)].join('. ')).filter(Boolean).join('. ')));
     });
     afterNextRender(() => this.input().nativeElement.focus());
+  }
+
+  /** El momento WOW también se escucha: «Cuando organicé el campeonato… Ahí vi liderazgo y organización». */
+  private spokenMoments(m: BotMessage): string[] {
+    if (m.payload?.type !== 'discovery') return [];
+    return (m.payload.data as Discovery).momentos.map((x) => `${x.titulo}. Ahí vi ${x.senales.join(', ')}`);
   }
 
   toggleMic(): void {

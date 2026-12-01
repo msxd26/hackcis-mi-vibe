@@ -1,12 +1,12 @@
-import { Component, computed, input, output } from '@angular/core';
-import { Roadmap, SendRequest } from '../core/types';
+import { Component, computed, input } from '@angular/core';
+import { Roadmap } from '../core/types';
 
-/** Roadmap emocional HOY / ESTA SEMANA / ESTE MES (spec-req AC5, spec-ui-ux §2). */
+/** Cierre del acto 4: HOY / ESTA SEMANA / ESTE MES. Aparece después de la guía familiar, no junto a los caminos. */
 @Component({
   selector: 'cr-roadmap',
   template: `
     <section class="card w-full" aria-label="Próximos pasos">
-      <h3 class="mb-2 text-lg font-bold">🚀 Próximos pasos</h3>
+      <h3 class="mb-2 text-lg font-bold">Tu siguiente paso</h3>
       <ol>
         @for (s of steps(); track s.when; let i = $index) {
           <li class="border-t border-gray-200 py-3 dark:border-gray-700">
@@ -17,11 +17,6 @@ import { Roadmap, SendRequest } from '../core/types';
             <ul class="mt-1 space-y-0.5 pl-8 text-sm">
               @for (t of s.items; track $index) { <li>→ {{ t }}</li> }
             </ul>
-            @if (s.when === 'HOY') {
-              <div class="mt-2 pl-8">
-                <button type="button" class="btn btn-primary" (click)="send.emit({ action: 'share', echo: 'Compartir con mi familia' })">👨‍👩‍👧 Compartir con mi familia</button>
-              </div>
-            }
           </li>
         }
       </ol>
@@ -33,7 +28,6 @@ import { Roadmap, SendRequest } from '../core/types';
 })
 export class RoadmapComponent {
   readonly data = input.required<Roadmap>();
-  readonly send = output<SendRequest>();
   protected readonly steps = computed(() => {
     const d = this.data();
     return [
