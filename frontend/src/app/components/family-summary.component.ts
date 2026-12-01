@@ -37,12 +37,12 @@ export class FamilySummaryComponent {
     const url = URL.createObjectURL(new Blob([this.data().text], { type: 'text/plain;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'camino-real-resumen.txt';
+    a.download = 'pathfinder-reporte-familiar.txt';
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   share(): void {
-    navigator.share({ title: 'Mi Camino Real', text: this.data().text }).catch(() => undefined);
+    navigator.share({ title: 'Mi reporte PathFinder', text: this.data().text }).catch(() => undefined);
   }
 }

@@ -15,20 +15,25 @@ def at(phase, **extra):
     return st
 
 
-def run_sofia(ctx):
+SOFIA = ["me gusta dibujar y crear cosas en la computadora", "diseñar logos y páginas web",
+         "cuando diseñé el afiche del colegio, organicé al grupo y quedó increíble",
+         "busco tutoriales y lo pruebo hasta que sale",
+         "tener libertad para crear mis propias cosas"]
+
+
+def run_sofia(ctx, answers=SOFIA):
     r = turn(None, ctx, action="init")
     assert r["progress"]["step"] == 1
     r = turn(r["state"], ctx, action="start")
     r = turn(r["state"], ctx, message="Me llamo Sofía")
     assert r["state"]["name"] == "Sofía"
     r = turn(r["state"], ctx, message="16")
-    assert r["state"]["phase"] == "q1" and r["progress"]["step"] == 2
-    r = turn(r["state"], ctx, message="me gusta dibujar y crear cosas en la computadora")
-    assert r["state"]["phase"] == "q1_follow"
-    r = turn(r["state"], ctx, message="diseñar logos y páginas web")
-    r = turn(r["state"], ctx, message="Arte y computación")
-    r = turn(r["state"], ctx, message="cuando diseño algo creativo")
-    assert r["state"]["phase"] == "summary" and r["progress"]["step"] == 3
+    assert r["state"]["phase"] == "explore" and r["progress"]["step"] == 2
+    for a in answers:
+        if r["state"]["phase"] != "explore":
+            break
+        r = turn(r["state"], ctx, message=a)
+    assert r["state"]["phase"] == "discover" and r["progress"]["step"] == 3
     r = turn(r["state"], ctx, action="confirm_profile")
     assert r["state"]["phase"] == "ask_budget"
     return turn(r["state"], ctx, action="budget", value=1000)
@@ -40,11 +45,12 @@ def test_full_flow(carreras, cfg):
     assert r["state"]["phase"] == "results"
     recs = [m["payload"] for m in r["messages"] if "payload" in m][0]["data"]
     assert len(recs) >= 3
-    assert r["messages"][0]["text"].startswith("Estoy buscando")
+    assert r["messages"][0]["text"].startswith("Buscando caminos compatibles")
+    assert all(rec["porque"] for rec in recs)
 
     r = turn(r["state"], ctx, action="details", value=recs[0]["id"])
     d = r["messages"][0]["payload"]["data"]
-    assert {"requisitos", "duracion", "costo", "salidas"} <= set(d)
+    assert {"requisitos", "duracion", "costo", "salidas", "reality", "gps"} <= set(d)
     r = turn(r["state"], ctx, action="details", value=recs[1]["id"])
     assert any(b["action"] == "compare" for m in r["messages"] for b in m.get("buttons", []))
 
@@ -71,15 +77,23 @@ def test_invalid_name(carreras, cfg):
     assert r["state"]["phase"] == "ask_name"
 
 
+def explore(**extra):
+    st = at("explore", **extra)
+    st["current_q"] = {"id": "disfrute", "text": "¿Qué fue lo último que disfrutaste?"}
+    st["asked"] = ["disfrute"]
+    return st
+
+
 def test_dont_know_offers_examples(carreras, cfg):
-    r = turn(at("q1"), make_ctx(carreras, cfg), message="no sé")
-    assert r["state"]["phase"] == "q1" and r["messages"][-1].get("chips")
+    r = turn(explore(), make_ctx(carreras, cfg), message="no sé")
+    assert r["state"]["phase"] == "explore" and r["messages"][-1].get("chips")
+    assert r["state"]["turn"] == 0  # no avanzamos hasta tener al menos un interés
 
 
 def test_emotional_validation_and_economic_flag(carreras, cfg):
     perfiles = [{"id": "P05", "edad": 16, "ciudad": "Piura", "preocupacion": "elegir mal y perder dinero"},
                 {"id": "P08", "edad": 16, "ciudad": "Chiclayo", "preocupacion": "la presión familiar por estudiar medicina"}]
-    r = turn(at("q1"), make_ctx(carreras, cfg, perfiles),
+    r = turn(explore(), make_ctx(carreras, cfg, perfiles),
              message="tengo miedo de elegir mal y no tenemos plata, me gusta cuidar personas")
     texts = " ".join(m["text"] for m in r["messages"])
     assert "Es completamente normal" in texts
@@ -87,15 +101,16 @@ def test_emotional_validation_and_economic_flag(carreras, cfg):
     assert r["state"]["profile"]["preocupacion_economica"] is True
 
 
-def test_back_and_edit(carreras, cfg):
+def test_back_and_add_more(carreras, cfg):
     ctx = make_ctx(carreras, cfg)
-    assert turn(at("q2"), ctx, action="back")["state"]["phase"] == "q1"
-    st = at("summary", answers={"q2": {"text": "arte", "areas": ["arte_diseno"], "keywords": ["arte"], "fortalezas": []}})
+    st = at("discover", answers={"t1": {"text": "dibujar", "areas": ["arte_diseno"], "keywords": ["dibuj"],
+                                        "fortalezas": ["comunicación visual"]}})
     bot.recompute_profile(st)
-    r = turn(st, ctx, action="redo", value="q2")
-    assert r["state"]["profile"]["areas"] == [] and r["state"]["phase"] == "q2"
-    r = turn(r["state"], ctx, message="matemática")
-    assert r["state"]["phase"] == "summary"
+    assert turn(st, ctx, action="back")["state"]["phase"] == "explore"
+    r = turn(st, ctx, action="add_more")
+    assert r["state"]["phase"] == "add_more"
+    r = turn(r["state"], ctx, message="también me gusta ayudar a mis amigos con sus problemas")
+    assert r["state"]["phase"] == "discover" and "social" in r["state"]["profile"]["areas"]
 
 
 def test_no_data_message(cfg):
@@ -106,7 +121,7 @@ def test_no_data_message(cfg):
 
 
 def test_lucia_scenario_money_words_are_not_interests(carreras, cfg):
-    r = turn(at("q1"), make_ctx(carreras, cfg),
+    r = turn(explore(), make_ctx(carreras, cfg),
              message="me gusta ayudar a las personas y cuidar a mi abuelita, pero no tenemos mucha plata")
     p = r["state"]["profile"]
     assert p["preocupacion_economica"] is True
@@ -122,12 +137,12 @@ def test_redes_sociales_is_communication_not_social():
 def test_family_pressure_uses_matching_profile(carreras, cfg):
     perfiles = [{"id": "P05", "edad": 16, "ciudad": "Piura", "preocupacion": "elegir mal y perder dinero"},
                 {"id": "P08", "edad": 16, "ciudad": "Chiclayo", "preocupacion": "la presión familiar por estudiar medicina"}]
-    r = turn(at("q1"), make_ctx(carreras, cfg, perfiles), message="mis papás quieren que estudie medicina")
+    r = turn(explore(), make_ctx(carreras, cfg, perfiles), message="mis papás quieren que estudie medicina")
     assert "Chiclayo" in r["messages"][0]["text"]
 
 
-def test_courses_detected_in_q2(carreras, cfg):
-    r = turn(at("q2"), make_ctx(carreras, cfg), message="me gusta arte y mate")
+def test_courses_detected_when_mentioned(carreras, cfg):
+    r = turn(explore(), make_ctx(carreras, cfg), message="me gusta arte y mate")
     assert set(r["state"]["profile"]["cursos"]) == {"Arte y Cultura", "Matemática"}
 
 
@@ -138,16 +153,10 @@ def test_trailing_space_keywords_do_not_overmatch():
     assert detect_courses("Ciencias Sociales, Inglés") == ["Ciencias Sociales", "Inglés"]
 
 
-def test_course_names_are_not_interests(carreras, cfg):
-    r = turn(at("q2"), make_ctx(carreras, cfg), message="Ciencia y Tecnología y Educación para el Trabajo")
-    p = r["state"]["profile"]
-    assert p["areas"] == [] and set(p["cursos"]) == {"Ciencia y Tecnología", "Educación para el Trabajo"}
-
-
 def test_example_profile_closest_to_what_student_said(carreras, cfg):
     perfiles = [{"id": "P02", "edad": 15, "ciudad": "Arequipa", "preocupacion": "no saber si aguantará una carrera larga"},
                 {"id": "P10", "edad": 15, "ciudad": "Lima", "preocupacion": "sentir que todos ya decidieron menos él o ella"}]
-    r = turn(at("q1"), make_ctx(carreras, cfg, perfiles), message="siento que todos ya decidieron menos yo")
+    r = turn(explore(), make_ctx(carreras, cfg, perfiles), message="siento que todos ya decidieron menos yo")
     assert "Lima" in r["messages"][0]["text"]
 
 
@@ -156,9 +165,47 @@ def test_family_pressure_does_not_trigger_salary_message(carreras, cfg):
     assert "roi" in bot.detect_concerns("¿cuánto gana un diseñador?")
 
 
-def test_followup_uses_students_own_word(carreras, cfg):
-    r = turn(at("q1"), make_ctx(carreras, cfg), message="me gusta dibujar")
-    assert "“dibujar”" in r["messages"][0]["text"]
+def test_adaptive_followup_deepens_with_students_own_word(carreras, cfg):
+    ctx = make_ctx(carreras, cfg)
+    r = turn(explore(), ctx, message="me gusta reparar cosas en mi casa")
+    q = r["state"]["current_q"]
+    assert q["id"] == "deepen:ingenieria"  # «reparar» → curiosidad técnica, resolución de problemas
+    assert "«reparar»" in r["messages"][-1]["text"]
+    r2 = turn(explore(), ctx, message="me gusta editar videos")
+    assert r2["state"]["current_q"]["id"] == "deepen:arte_diseno"  # mismo inicio, otro camino
+
+
+def test_no_fixed_questionnaire_and_bounded_length(carreras, cfg):
+    ctx = make_ctx(carreras, cfg)
+    r = turn(explore(), ctx, message="me gusta jugar fútbol")
+    asked = []
+    while r["state"]["phase"] == "explore":
+        asked.append(r["state"]["current_q"]["id"])
+        r = turn(r["state"], ctx, message="me gusta organizar al equipo y que todos jueguen bien")
+    assert bot.MIN_TURNS <= r["state"]["turn"] <= bot.MAX_TURNS
+    assert len(asked) == len(set(asked))  # nunca repite una pregunta
+    assert r["state"]["phase"] == "discover"
+
+
+def test_student_can_finish_early_after_min_turns(carreras, cfg):
+    ctx = make_ctx(carreras, cfg)
+    st = explore()
+    for m in ["me gusta dibujar", "cuando diseñé el afiche", "organizo al grupo"]:
+        st = turn(st, ctx, message=m)["state"]
+    assert st["phase"] == "explore"
+    assert turn(st, ctx, message="ya, muéstrame qué descubriste")["state"]["phase"] == "discover"
+
+
+def test_llm_choice_is_validated(carreras, cfg, monkeypatch):
+    import llm
+    ctx = make_ctx(carreras, cfg)
+    monkeypatch.setattr(llm, "next_question", lambda *a: {"id": "grupo", "text": "Me encanta que dibujes. En un trabajo en grupo, ¿qué haces tú?"})
+    r = turn(explore(), ctx, message="me gusta dibujar")
+    assert r["state"]["current_q"]["id"] == "grupo" and r["messages"][-1].get("ia_pregunta")
+    # una respuesta de la IA fuera de las candidatas se ignora y manda el motor
+    monkeypatch.setattr(llm, "next_question", lambda *a: None)
+    r = turn(explore(), ctx, message="me gusta dibujar")
+    assert r["state"]["current_q"]["id"] == "deepen:arte_diseno" and not r["messages"][-1].get("ia_pregunta")
 
 
 def test_region_question(carreras, cfg):
@@ -175,27 +222,17 @@ def _payload(r, kind):
 def test_live_signals_grow_while_talking(carreras, cfg):
     ctx = make_ctx(carreras, cfg)
     r = turn(None, ctx, action="init")
-    assert r["compat"] is None  # paso 1: aún no hay perfil
+    assert r["senales"] is None  # paso 1: aún no hay perfil
     r = turn(r["state"], ctx, action="start")
     r = turn(r["state"], ctx, message="Sofía")
     r = turn(r["state"], ctx, message="16")
-    assert r["compat"] is None
+    assert r["senales"] is None
     r = turn(r["state"], ctx, message="me gusta dibujar")
-    first = len(r["compat"]["senales"])
-    assert first > 0 and r["compat"]["top"]
+    first = len(r["senales"])
+    assert first > 0
     r = turn(r["state"], ctx, message="diseñar logos y páginas web")
-    assert len(r["compat"]["senales"]) > first  # cada respuesta suma señales reales
-    assert "certeza" not in r["compat"]  # sin porcentajes cosméticos
-
-
-def test_asking_how_well_i_fit_shows_bar(carreras, cfg):
-    ctx = make_ctx(carreras, cfg)
-    st = at("q2")
-    st["profile"]["areas"] = ["arte"]
-    st["profile"]["keywords"] = ["dibuj"]
-    r = turn(st, ctx, message="¿Qué tanto me adapta?")
-    assert _payload(r, "compat")["score"] > 0
-    assert r["state"]["phase"] == "q2"  # no cuenta como respuesta
+    assert len(r["senales"]) > first  # cada respuesta suma señales reales
+    assert "compat" not in r  # durante la conversación no se muestran carreras
 
 
 def test_recommendations_have_family_card_and_roadmap(carreras, cfg):
@@ -210,7 +247,9 @@ def test_recommendations_have_family_card_and_roadmap(carreras, cfg):
     assert recs[0]["nombre"] in " ".join(rm["semana"] + rm["mes"])  # {carrera} reemplazado
     summ = _payload(turn(r["state"], ctx, action="share"), "family_summary")
     assert "¿Da trabajo?" in summ["text"] and "ESTA SEMANA" in summ["text"]
-    assert "Cuando dijiste" in summ["text"]  # la guía usa las palabras del estudiante
+    for section in ("QUIÉN SOY", "QUÉ DESCUBRIMOS", "OPCIONES PÚBLICAS", "PREGUNTAS PARA CONVERSAR EN CASA"):
+        assert section in summ["text"]
+    assert "Me gusta crear cosas desde cero." in summ["text"]  # el reporte habla en primera persona
 
 
 def test_family_card_uses_only_loaded_data(carreras):
@@ -244,21 +283,49 @@ def test_each_recommendation_quotes_the_student(carreras, cfg):
     recs = _payload(run_sofia(ctx), "recommendations")
     top = recs[0]
     assert top["evidencia"], "la recomendación principal debe citar lo que dijo el estudiante"
-    said = {"me gusta dibujar y crear cosas en la computadora", "diseñar logos y páginas web", "Arte y computación",
-            "cuando diseño algo creativo"}
+    said = {bot.disc._short(a, 90) for a in SOFIA}
     assert all(e["frase"] in said and e["senales"] for e in top["evidencia"])
     assert top["senales"] == len({x for e in top["evidencia"] for x in e["senales"]})
 
 
-def test_mirror_summary_uses_students_words(carreras, cfg):
+def test_discovery_before_careers_with_evidence_and_moments(carreras, cfg):
     ctx = make_ctx(carreras, cfg)
-    r = turn(None, ctx, action="init")
-    for step in [dict(action="start"), dict(message="Sofía"), dict(message="16"),
-                 dict(message="me gusta dibujar"), dict(message="diseñar logos"), dict(message="Arte y Cultura"),
-                 dict(message="cuando diseño algo creativo")]:
-        r = turn(r["state"], ctx, **step)
-    assert r["state"]["phase"] == "summary"
-    assert "Cuando dijiste “me gusta dibujar”" in r["messages"][-1]["text"]
+    st = explore()
+    for m in SOFIA:
+        r = turn(st, ctx, message=m)
+        st = r["state"]
+        if st["phase"] != "explore":
+            break
+    assert st["phase"] == "discover"
+    assert not any(m.get("payload", {}).get("type") == "recommendations" for m in r["messages"])
+    data = _payload(r, "discovery")
+    textos = [d["texto"] for d in data["descubrimientos"]]
+    assert "Te gusta crear cosas desde cero." in textos
+    assert "Aprendes mejor haciendo que leyendo." in textos
+    assert all(d["frase"] for d in data["descubrimientos"] if d["tipo"] != "preocupacion")
+    assert data["momentos"][0]["titulo"].startswith("Cuando diseñé el afiche")  # las historias primero
+
+
+def test_rejecting_a_discovery_removes_it_from_profile(carreras, cfg):
+    ctx = make_ctx(carreras, cfg)
+    st = at("discover", answers={"t1": {"text": "organizo al grupo", "areas": ["negocios"], "keywords": ["organiz"],
+                                        "fortalezas": ["organización", "liderazgo"]}})
+    bot.recompute_profile(st)
+    r = turn(st, ctx, action="reject_discovery", value="f:liderazgo")
+    assert r["state"]["profile"]["fortalezas"] == ["organización"]
+    assert all(d["id"] != "f:liderazgo" for d in _payload(r, "discovery")["descubrimientos"])
+
+
+def test_influences_detector(carreras, cfg):
+    st = at("results", answers={
+        "t1": {"text": "me encanta dibujar y quiero crear cosas"},
+        "t2": {"text": "mis papás quieren que estudie medicina y mi familia piensa que el arte no da plata"}})
+    st["profile"]["preocupaciones"] = ["presion_familiar"]
+    st["profile"]["valores"] = ["creatividad"]
+    infl = bot.disc.influences(st)
+    assert sum(infl["reparto"].values()) == 100
+    assert infl["reparto"]["familia"] > 0 and infl["reparto"]["tu_voz"] > 0
+    assert infl["aparece"] == ["presión familiar"] and infl["valoras"] == ["creatividad"]
 
 
 def test_favorite_then_sobremesa_flow(carreras, cfg):

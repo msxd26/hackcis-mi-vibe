@@ -1,4 +1,7 @@
-"""Motor conversacional (máquina de estados, Req 1, 2, 3.3-3.4, 4.3-4.5, 5, 6, 7, 8, 9.3).
+"""Motor conversacional de PathFinder (máquina de estados).
+
+Flujo: conversación adaptativa → «Esto descubrimos sobre ti» + momentos → caminos compatibles
+(+ influencias, reality check, career GPS) → reporte familiar / modo sobremesa.
 
 El servidor es *stateless*: el navegador envía el estado completo en cada turno y
 lo guarda en localStorage. Así no se almacenan datos personales en el servidor.
@@ -6,37 +9,69 @@ lo guarda en localStorage. Así no se almacenan datos personales en el servidor.
 import copy
 import re
 
+import discovery as disc
 import llm
 import recommendation_engine as engine
 from schema import CURSOS
-from taxonomy import (AREA_EXAMPLES, COMPETENCE_EXAMPLES, SUBJECT_EXAMPLES, area_label,
-                      detect_areas, detect_courses, detect_strengths, is_dont_know)
+from taxonomy import AREA_EXAMPLES, area_label, detect_areas, detect_courses, detect_strengths, is_dont_know
 from textutil import contains_any, normalize, to_number
 
-STEPS = ["Conociéndote", "Explorando intereses", "Tu perfil", "Tus caminos", "Compartir"]
+STATE_VERSION = 2
+STEPS = ["Conociéndote", "Conversemos", "Lo que descubrimos", "Caminos compatibles", "En familia"]
 PHASE_STEP = {
     "welcome": 1, "ask_name": 1, "ask_age": 1, "age_out": 1,
-    "q1": 2, "q1_follow": 2, "q2": 2, "q3": 2, "add_more": 2,
-    "summary": 3, "edit": 3, "ask_budget": 3,
+    "explore": 2, "add_more": 2,
+    "discover": 3, "edit": 3, "ask_budget": 3,
     "results": 4, "no_data": 4,
     "share": 5, "why_fav": 5, "sobremesa": 5,
 }
-BACK = {"ask_age": "ask_name", "age_out": "ask_age", "q1": "ask_age", "q1_follow": "q1", "q2": "q1",
-        "q3": "q2", "add_more": "summary", "summary": "q3", "edit": "summary", "ask_budget": "summary",
+BACK = {"ask_age": "ask_name", "age_out": "ask_age", "explore": "ask_age", "add_more": "discover",
+        "discover": "explore", "edit": "discover", "ask_budget": "discover",
         "results": "ask_budget", "no_data": "ask_budget", "share": "results", "why_fav": "results",
         "sobremesa": "results"}
 
-QUESTIONS = {
-    "q1": "Cuéntame, ¿qué actividades disfrutas en tu tiempo libre? Puedes escribir con tus palabras 🙂",
-    "q2": "¿Qué cursos del colegio te gustan más o se te hacen más fáciles?",
-    "q3": "Piensa en un momento en que te sentiste bueno/a haciendo algo. ¿Qué estabas haciendo?",
+# ---------------------------------------------------------------- entrevista adaptativa
+# No hay cuestionario fijo: el motor elige la siguiente mejor pregunta según lo que falta descubrir
+# (dimensiones) y profundiza en lo que el estudiante acaba de contar. La IA, si está activa, elige
+# entre estas candidatas y las reformula con sus palabras; nunca inventa el tema.
+
+MIN_TURNS, MAX_TURNS = 4, 7
+
+QUESTION_BANK = [
+    {"id": "disfrute", "dim": "interes",
+     "text": "¿Qué fue lo último que hiciste que realmente disfrutaste? Cuéntamelo como se lo contarías a un amigo 🙂"},
+    {"id": "horas", "dim": "interes", "text": "Cuéntame una actividad que podrías hacer durante horas sin darte cuenta."},
+    {"id": "grupo", "dim": "rol", "text": "Cuando haces un trabajo grupal, ¿qué terminas haciendo normalmente?"},
+    {"id": "logro", "dim": "fortaleza",
+     "text": "Piensa en algo que hiciste y que te dejó orgulloso/a, en el colegio o fuera. ¿Qué pasó?"},
+    {"id": "aprender", "dim": "aprendizaje",
+     "text": "¿Qué haces cuando algo te interesa mucho? ¿Lo buscas en internet, lo pruebas, le preguntas a alguien…?"},
+    {"id": "videos", "dim": "interes", "text": "¿Qué tipo de videos o contenido consumes más?"},
+    {"id": "futuro", "dim": "valores",
+     "text": "Imagina un día normal tuyo dentro de 10 años. ¿Qué tendría que pasar para que digas «me gusta mi vida»?"},
+    {"id": "entorno", "dim": "entorno",
+     "text": "¿Qué te dicen en tu casa o tus amigos sobre lo que podrías estudiar? ¿Y tú qué piensas?"},
+]
+DIM_MOTIVO = {"interes": "descubrir qué disfruta", "rol": "ver cómo actúa con otros",
+              "fortaleza": "encontrar fortalezas en una experiencia real", "aprendizaje": "saber cómo aprende",
+              "valores": "entender qué le importa", "entorno": "entender quién influye en su decisión"}
+
+# Profundizar según lo que contó (ej.: «editar videos» → creatividad, narrativa, diseño, tecnología)
+DEEPEN = {
+    "arte_diseno": "Cuando creas algo visual, ¿qué disfrutas más: tener la idea, contar una historia con ella o que quede perfecto?",
+    "tecnologia": "Cuando usas una app o un juego, ¿te preguntas cómo está hecho? ¿Alguna vez intentaste crear o cambiar algo?",
+    "ingenieria": "Cuéntame la última vez que algo se malogró y tú intentaste arreglarlo. ¿Qué hiciste primero?",
+    "comunicacion": "Cuando compartes algo (un video, una historia, una idea), ¿qué te gustaría que sienta la otra persona?",
+    "negocios": "Si tuvieras que organizar algo grande, como un evento o una venta, ¿qué parte te tocaría a ti?",
+    "salud": "Cuando alguien cercano se enferma o se lastima, ¿qué haces tú?",
+    "social": "Cuando un amigo tiene un problema, ¿qué sueles hacer? ¿Te buscan para eso?",
+    "ciencias": "¿Cuál fue la última vez que te preguntaste «¿por qué pasa esto?» e intentaste averiguarlo?",
+    "naturaleza": "¿Qué es lo que más te gusta de estar en contacto con animales, plantas o la naturaleza?",
+    "gastronomia_turismo": "Cuando cocinas o atiendes a alguien, ¿qué parte disfrutas más?",
+    "deporte": "En el deporte, ¿qué disfrutas más: competir, entrenar, enseñar a otros u organizar al equipo?",
 }
 
-REFLECTIVE = [
-    "¿Te imaginas trabajando en esto dentro de 5 años?",
-    "¿Qué parte de este camino te emociona más y cuál te da dudas?",
-    "Si un amigo te contara que va a estudiar esto, ¿qué le preguntarías?",
-]
+FINISH_WORDS = ["ya esta", "eso es todo", "listo", "ya te conte", "muestrame", "que descubriste", "nada mas"]
 
 CONCERNS = {
     "presion_familiar": ["mi familia quiere", "mis papas quieren", "mis padres quieren", "mi mama quiere",
@@ -59,11 +94,14 @@ CONCERNS = {
 
 def new_state():
     return {
-        "version": 1, "phase": "welcome", "name": None, "age": None, "answers": {},
-        "profile": {"areas": [], "keywords": [], "fortalezas": [], "cursos": [], "presupuesto": None,
-                    "preocupacion_economica": False, "prefiere_corta": False, "preocupaciones": []},
+        "version": STATE_VERSION, "phase": "welcome", "name": None, "age": None, "answers": {},
+        "profile": {"areas": [], "keywords": [], "fortalezas": [], "cursos": [], "valores": [], "aprendizaje": [],
+                    "presupuesto": None, "preocupacion_economica": False, "prefiere_corta": False,
+                    "preocupaciones": []},
         "recommendations": [], "viewed": [], "priorities": None, "compare_offered": False,
-        "retries": 0, "follow_kw": None, "favorito": None, "familia": None,
+        "retries": 0, "favorito": None, "familia": None,
+        # entrevista adaptativa
+        "turn": 0, "asked": [], "deepened": [], "current_q": None, "descartados": [],
     }
 
 
@@ -92,20 +130,23 @@ def progress(state):
 
 # ---------------------------------------------------------------- perfil
 
+PROFILE_LISTS = ("areas", "keywords", "fortalezas", "cursos", "palabras", "valores", "aprendizaje")
+
+
 def recompute_profile(state):
-    areas, kws, strengths, cursos, palabras = [], [], [], [], []
-    for ans in state["answers"].values():
-        areas += ans.get("areas", [])
-        kws += ans.get("keywords", [])
-        strengths += ans.get("fortalezas", [])
-        cursos += ans.get("cursos", [])
-        palabras += ans.get("palabras", [])
+    """El perfil es la suma de lo que dijo, menos lo que el estudiante dijo «esto no soy yo»."""
     p = state["profile"]
-    p["areas"] = list(dict.fromkeys(areas))
-    p["keywords"] = list(dict.fromkeys(kws))
-    p["fortalezas"] = list(dict.fromkeys(strengths))
-    p["cursos"] = list(dict.fromkeys(cursos))
-    p["palabras"] = list(dict.fromkeys(palabras))
+    collected = {k: [] for k in PROFILE_LISTS}
+    for ans in state["answers"].values():
+        for k in PROFILE_LISTS:
+            collected[k] += ans.get(k) or []
+    rejected = set(state.get("descartados") or [])
+    prefix = {"fortalezas": "f:", "valores": "v:", "aprendizaje": "a:"}
+    for k in PROFILE_LISTS:
+        vals = list(dict.fromkeys(collected[k]))
+        if k in prefix:
+            vals = [v for v in vals if prefix[k] + v not in rejected]
+        p[k] = vals
 
 
 def _strip_course_names(text):
@@ -121,52 +162,27 @@ def analyze_answer(text, question, cfg, courses_question=False):
     area_text = _strip_course_names(text) if courses_question else text
     areas, kws = detect_areas(area_text)
     strengths = detect_strengths(area_text)
+    valores = disc.detect_values(text)
+    aprendizaje = disc.detect_learning(text)
+    momento = ""
     ai = llm.extract_profile(cfg, text, question)
     if ai:
         areas = list(dict.fromkeys(areas + ai["areas"]))
         kws = list(dict.fromkeys(kws + ai["keywords"]))
         strengths = list(dict.fromkeys(strengths + ai["fortalezas"]))
+        valores = list(dict.fromkeys(valores + ai.get("valores", [])))
+        momento = ai.get("momento") or ""
     palabras = list(dict.fromkeys(display_word(text, k) for k in kws))
-    return {"text": text, "areas": areas, "keywords": kws, "palabras": palabras, "fortalezas": strengths,
-            "cursos": cursos, "_ia": bool(ai)}
+    return {"text": text, "question": question, "areas": areas, "keywords": kws, "palabras": palabras,
+            "fortalezas": strengths, "cursos": cursos, "valores": valores, "aprendizaje": aprendizaje,
+            "momento": momento, "_ia": bool(ai)}
 
 
-def _signals(ans):
-    """Lo que entendimos de una respuesta, en palabras simples."""
-    s = list(ans.get("palabras") or [])
-    s += [area_label(a).lower() for a in ans.get("areas", [])]
-    s += list(ans.get("fortalezas") or [])
-    s += list(ans.get("cursos") or [])
-    return list(dict.fromkeys(s))[:4]
-
-
-def mirror_lines(state):
-    """El espejo: «cuando dijiste X, entendí Y» (en vez de una etiqueta)."""
-    lines = []
-    for ans in state["answers"].values():
-        text = (ans.get("text") or "").strip()
-        sig = _signals(ans)
-        if text and sig:
-            frase = text if len(text) <= 70 else text[:67].rstrip() + "…"
-            lines.append(f"• Cuando dijiste “{frase}”, entendí: {', '.join(sig)}")
-    return lines
-
-
-def profile_summary_text(state):
-    mirror = mirror_lines(state)
-    if mirror:
-        return "\n".join([f"Esto es lo que entendí de ti, {state['name'] or ''}:".replace(" ,", ","), *mirror,
-                          "", "¿Te reconoces en esto? Si algo no te representa, lo cambiamos."])
-    p = state["profile"]
-    areas = ", ".join(area_label(a) for a in p["areas"]) or "todavía no lo tengo claro"
-    kws = ", ".join((p.get("palabras") or p["keywords"])[:6])
-    fort = ", ".join(p["fortalezas"]) or "las iremos descubriendo"
-    lines = [f"Esto es lo que entendí de ti, {state['name'] or ''}:".replace(" ,", ","),
-             f"• Te interesa: {areas}" + (f" ({kws})" if kws else "")]
-    if p.get("cursos"):
-        lines.append("• Cursos que te gustan: " + ", ".join(p["cursos"]))
-    lines += [f"• Tus fortalezas: {fort}", "¿Estás de acuerdo?"]
-    return "\n".join(lines)
+def discovery_payload(state):
+    """Etapas 3 y 4: «Esto descubrimos sobre ti» + «Momentos que nos ayudaron a entenderte». Sin carreras."""
+    return {"type": "discovery",
+            "data": {"nombre": state.get("name"), "descubrimientos": disc.discoveries(state),
+                     "momentos": disc.moments(state)}}
 
 
 # ---------------------------------------------------------------- preocupaciones (Req 7)
@@ -383,7 +399,7 @@ def roadmap_text(rm):
     return lines
 
 
-def details_payload(c):
+def details_payload(c, carreras=None):
     lo, hi = c.get("pension_mensual_min_soles_ref"), c.get("pension_mensual_max_soles_ref")
     costo = {"rango": _cost_range(lo, hi), "examen_admision": c.get("examen_admision"),
              "costos_adicionales": c.get("costos_adicionales"), "ejemplos": c.get("ejemplos_instituciones")}
@@ -399,6 +415,8 @@ def details_payload(c):
             "costo": costo,
             "salidas": (c.get("salidas_laborales") or [])[:5],
             "opcion_publica": c.get("opcion_publica"), "becas": c.get("becas"),
+            "reality": disc.reality_check(c),
+            "gps": disc.career_gps(c, carreras or []),
         },
     }
 
@@ -447,25 +465,42 @@ def family_answers(c, carreras, budget=None):
 
 
 def family_summary(state, ctx):
-    """Guía para conversar en familia (no un informe): sus palabras, su camino, respuestas con datos."""
+    """Reporte familiar inteligente: quién soy, qué descubrimos, qué me preocupa, caminos con costos,
+    duración y opciones públicas, y preguntas para conversar en casa. Solo datos cargados."""
     cfg = ctx["cfg"]
     nombre = state.get("name") or "el estudiante"
     fav = state.get("favorito") or {}
     c = favorite_career(state, ctx)
     fam = state.get("familia") or {}
-    lines = [f"Guía para conversar en familia — Camino Real",
-             f"Preparada con {nombre}. Es una guía para conversar, no un veredicto.", ""]
-    mirror = mirror_lines(state)
-    if mirror:
-        lines += [f"LO QUE {nombre.upper()} NOS CONTÓ"] + mirror + [""]
-    rec = next((r for r in state["recommendations"] if r["id"] == c.get("id")), None)
+    descubrimientos = disc.discoveries(state)
+    momentos = disc.moments(state)
+    p = state["profile"]
+    lines = ["Reporte para mi familia — PathFinder",
+             f"Preparado por {nombre}. Es una guía para conversar, no un veredicto.", ""]
+
+    lines.append("QUIÉN SOY")
+    quien = [d["yo"] for d in descubrimientos if d["tipo"] in ("fortaleza", "aprendizaje", "interes")][:3]
+    lines += [f"• {t}" for t in quien] or ["• Todavía me estoy conociendo."]
+    lines.append("")
+
+    if momentos or any(d["tipo"] == "valor" for d in descubrimientos):
+        lines.append("QUÉ DESCUBRIMOS")
+        for m in momentos:
+            lines.append(f"• {m['titulo']}: aparecieron señales de {disc._join(m['senales'])}.")
+        lines += [f"• {d['yo']}" for d in descubrimientos if d["tipo"] == "valor"]
+        lines.append("")
+
+    preocupa = [d["yo"] for d in descubrimientos if d["tipo"] == "preocupacion"]
+    if preocupa:
+        lines.append("QUÉ ME PREOCUPA")
+        lines += [f"• {t}" for t in preocupa] + [""]
+
     if c:
-        lines.append(f"EL CAMINO QUE {'LE ENTUSIASMA' if fav else 'MÁS ENCAJA'}: {c.get('nombre')} ({c.get('tipo')})")
+        lines.append(f"EL CAMINO QUE {'ME ENTUSIASMA' if fav else 'MÁS ENCAJA CONMIGO'}: {c.get('nombre')} ({c.get('tipo')})")
         if fav.get("frase"):
-            lines.append(f"Por qué le importa, en sus palabras: “{fav['frase']}”")
+            lines.append(f"Por qué me importa: “{fav['frase']}”")
         ev = engine.evidence(c, state["answers"])
-        if ev:
-            lines.append("Por qué encaja: " + "; ".join(f"dijo “{e['frase']}” ({', '.join(e['senales'])})" for e in ev))
+        lines.append("¿Por qué es compatible? " + disc.why_text(c.get("nombre"), ev))
         ans = family_answers(c, ctx["carreras"], fam.get("presupuesto"))
         lines += [f"¿Da trabajo? {ans['trabajo']}", f"¿Cuánto cuesta? {ans['costo']}", f"¿Cuánto dura? {ans['duracion']}"]
         if c.get("requisitos"):
@@ -473,15 +508,23 @@ def family_summary(state, ctx):
         lines.append("")
     others = [r for r in state["recommendations"] if r["id"] != c.get("id")]
     if others:
-        lines.append("OTROS CAMINOS QUE TAMBIÉN ENCAJAN")
+        lines.append("OTROS CAMINOS COMPATIBLES")
         for r in others:
             o = _career(ctx, r["id"])
             ev = engine.evidence(o, state["answers"], limit=1)
             dur = f"{_num(o['duracion_anios'])} años" if o.get("duracion_anios") is not None else "duración no disponible"
+            publica = " · hay opción pública" if o.get("opcion_publica") == "Sí" or o.get("pension_mensual_min_soles_ref") == 0 else ""
             lines.append(f"• {o.get('nombre')} ({o.get('tipo')}) — {dur} · "
                          f"{_cost_range(o.get('pension_mensual_min_soles_ref'), o.get('pension_mensual_max_soles_ref'))}/mes"
-                         + (f" — por: {', '.join(ev[0]['senales'])}" if ev else ""))
+                         + publica + (f" — por: {', '.join(ev[0]['senales'])}" if ev else ""))
         lines.append("")
+    publicas = [_career(ctx, r["id"]).get("nombre") for r in state["recommendations"]
+                if _career(ctx, r["id"]).get("opcion_publica") == "Sí"
+                or _career(ctx, r["id"]).get("pension_mensual_min_soles_ref") == 0]
+    lines.append("OPCIONES PÚBLICAS")
+    lines.append(("Tienen opción pública: " + disc._join(publicas) + ".") if publicas
+                 else "Ninguno de estos caminos tiene opción pública registrada en nuestros datos; vale la pena preguntar por becas.")
+    lines.append("")
     if fam:
         lines.append("LO QUE CONVERSAMOS EN FAMILIA")
         if fam.get("preocupaciones"):
@@ -492,7 +535,7 @@ def family_summary(state, ctx):
     rm = roadmap(state, ctx)
     lines += roadmap_text(rm) + [""]
     preguntas = list(cfg.get("preguntas_familia") or [])[:5]
-    lines += ["PREGUNTAS PARA HACERSE JUNTOS"] + [f"• {q}" for q in preguntas]
+    lines += ["PREGUNTAS PARA CONVERSAR EN CASA"] + [f"• {q}" for q in preguntas]
     lines += ["", cfg.get("disclaimer_familia") or ""]
     recs_data = []
     for r in state["recommendations"]:
@@ -505,8 +548,8 @@ def family_summary(state, ctx):
     return {"type": "family_summary",
             "data": {"text": "\n".join(lines), "recomendaciones": recs_data, "preguntas": preguntas, "roadmap": rm,
                      "disclaimer": cfg.get("disclaimer_familia"), "nombre": state.get("name"),
-                     "intereses": [area_label(a) for a in state["profile"]["areas"]],
-                     "fortalezas": state["profile"]["fortalezas"]}}
+                     "descubrimientos": descubrimientos,
+                     "intereses": [area_label(a) for a in p["areas"]], "fortalezas": p["fortalezas"]}}
 
 
 # ---------------------------------------------------------------- modo sobremesa (la familia participa)
@@ -599,54 +642,146 @@ def family_options(state, prefix=None):
                 buttons=[btn("📱 Modo sobremesa: pásale el celular", "sobremesa"),
                          btn("📄 Guía para mi familia", "share"), btn("Volver a mis caminos", "show_results")])]
 
+# ---------------------------------------------------------------- entrevista adaptativa
+
+def _covered(state):
+    """Qué dimensiones del estudiante ya conocemos (por lo que dijo o porque ya lo preguntamos)."""
+    p = state["profile"]
+    asked = set(state.get("asked") or [])
+    return {
+        "interes": bool(p["areas"]),
+        "rol": "grupo" in asked or bool(set(p["fortalezas"]) & {"liderazgo", "organización", "trabajo en equipo"}),
+        "fortaleza": len(p["fortalezas"]) >= 2 or "logro" in asked,
+        "aprendizaje": bool(p.get("aprendizaje")) or "aprender" in asked,
+        "valores": bool(p.get("valores")) or "futuro" in asked,
+        "entorno": "entorno" in asked or "presion_familiar" in p["preocupaciones"],
+    }
+
+
+def candidates(state, last=None):
+    """Siguientes mejores preguntas: primero profundizar en lo que acaba de contar; luego lo que falta conocer."""
+    out = []
+    if last and len(state.get("deepened") or []) < 2:
+        for a in last.get("areas", []):
+            if a in DEEPEN and a not in state["deepened"]:
+                word = (last.get("palabras") or [area_label(a).lower()])[0]
+                out.append({"id": f"deepen:{a}", "text": f"Me contaste de «{word}». {DEEPEN[a]}",
+                            "motivo": f"profundizar en {area_label(a).lower()} a partir de lo que contó"})
+                break
+    cov = _covered(state)
+    asked = set(state.get("asked") or [])
+    for q in QUESTION_BANK:
+        if q["id"] not in asked and not cov[q["dim"]]:
+            out.append({"id": q["id"], "text": q["text"], "motivo": DIM_MOTIVO[q["dim"]]})
+    return out[:3]
+
+
+def _interview_done(state):
+    turn = state.get("turn", 0)
+    if turn >= MAX_TURNS:
+        return True
+    if turn < MIN_TURNS:
+        return False
+    cov = _covered(state)
+    return not candidates(state) or (cov["interes"] and (cov["fortaleza"] or cov["rol"]) and cov["valores"])
+
+
+def _ask_question(state, ctx, last=None, prefix=None):
+    """Elige la siguiente pregunta (la IA puede elegir entre candidatas y reformularla) y la hace."""
+    state["phase"] = "explore"
+    cands = candidates(state, last)
+    if not cands:
+        return _go_discover(state, ctx, prefix=prefix)
+    pick = llm.next_question(ctx["cfg"], last.get("text"), cands) if last else None
+    chosen = next((c for c in cands if pick and c["id"] == pick["id"]), cands[0])
+    text = pick["text"] if pick else chosen["text"]
+    if chosen["id"].startswith("deepen:"):
+        state["deepened"].append(chosen["id"].split(":", 1)[1])
+    else:
+        state["asked"].append(chosen["id"])
+    state["current_q"] = {"id": chosen["id"], "text": text}
+    state["retries"] = 0
+    buttons = [btn("Ya, muéstrame lo que descubriste ✨", "finish_explore")] \
+        if state.get("turn", 0) >= MIN_TURNS - 1 and state["profile"]["areas"] else None
+    chips = AREA_EXAMPLES[:6] if not state["profile"]["areas"] and state.get("turn", 0) == 0 else None
+    out = [msg(prefix)] if prefix else []
+    m = msg(text, buttons=buttons, chips=chips)
+    if pick:
+        m["ia_pregunta"] = True
+    out.append(m)
+    return out
+
+
+def _ack(ans):
+    """Reflejo breve antes de la siguiente pregunta: demuestra que escuchamos (con sus palabras)."""
+    if ans.get("momento"):
+        return "Gracias por contarme eso, dice mucho de ti."
+    if ans.get("palabras"):
+        return f"¡Me gusta eso de «{ans['palabras'][0]}»!"
+    if ans.get("fortalezas") or ans.get("valores"):
+        return "Interesante, ahí hay algo importante sobre ti."
+    return "Gracias por contarme."
+
+
+def _go_discover(state, ctx, prefix=None):
+    state["phase"] = "discover"
+    data = discovery_payload(state)
+    if not data["data"]["descubrimientos"]:
+        state["phase"] = "explore"
+        return [msg("Todavía no te conozco lo suficiente para contarte algo que valga la pena 🙂. "
+                    "Cuéntame una actividad que disfrutes, aunque te parezca pequeña:", chips=AREA_EXAMPLES)]
+    out = [msg(prefix)] if prefix else []
+    out.append(msg(f"Esto descubrimos sobre ti{', ' + state['name'] if state.get('name') else ''} ✨ "
+                   "Todavía no hablamos de carreras: primero, ¿te reconoces? Toca «No soy yo» en lo que no te represente.",
+                   payload=data,
+                   buttons=[btn("Sí, eso me representa", "confirm_profile"),
+                            btn("Quiero contarte algo más", "add_more")]))
+    return out
+
+
 # ---------------------------------------------------------------- preguntas por fase
 
 def ask(state, phase, ctx, prefix=None):
+    if phase == "explore":
+        return _ask_question(state, ctx, prefix=prefix)
+    if phase == "discover":
+        return _go_discover(state, ctx, prefix=prefix)
     state["phase"] = phase
     cfg = ctx["cfg"]
     out = [msg(prefix)] if prefix else []
     if phase == "welcome":
         text = cfg.get("texto_bienvenida") or (
-            "¡Hola! Soy Camino Real 🧭. Te voy a acompañar a descubrir caminos de estudio que vayan contigo. "
-            "No es un examen: no hay respuestas correctas ni incorrectas. Te haré unas preguntas sobre lo que "
-            "te gusta y lo que se te da bien, y al final te mostraré al menos 3 opciones de carreras o programas "
-            "técnicos con datos reales. Toma unos 10 minutos.")
+            "¡Hola! Soy PathFinder 🧭. Los tests vocacionales te preguntan quién eres; yo te ayudo a descubrirlo. "
+            "No es un examen ni un formulario: vamos a conversar (puedes escribir o hablar 🎙️) sobre cosas que "
+            "has vivido. Primero te contaré lo que descubrimos sobre ti y, después, caminos de estudio "
+            "compatibles contigo, con datos reales. Toma unos 10 minutos.")
         out.append(msg(text, buttons=[btn("¡Comencemos!", "start")]))
     elif phase == "ask_name":
         out.append(msg("Para empezar, ¿cómo te llamas?"))
     elif phase == "ask_age":
         out.append(msg(f"¡Mucho gusto, {state['name']}! ¿Cuántos años tienes?"))
-    elif phase == "q1":
-        state["retries"] = 0
-        out.append(msg(QUESTIONS["q1"], chips=AREA_EXAMPLES[:6]))
-    elif phase == "q2":
-        out.append(msg(QUESTIONS["q2"], chips=SUBJECT_EXAMPLES))
-    elif phase == "q3":
-        out.append(msg(QUESTIONS["q3"], chips=COMPETENCE_EXAMPLES))
-    elif phase == "summary":
-        out.append(msg(profile_summary_text(state),
-                       buttons=[btn("Sí, así soy", "confirm_profile"), btn("Quiero cambiar algo", "edit_profile")]))
     elif phase == "edit":
-        out.append(msg("Claro, ¿qué quieres cambiar?",
-                       buttons=[btn("Mis actividades favoritas", "redo", "q1"), btn("Mis cursos favoritos", "redo", "q2"),
-                                btn("En qué soy bueno/a", "redo", "q3"), btn("Agregar algo más", "redo", "add_more")]))
+        out.append(msg("Claro. Toca «No soy yo» en lo que no te represente, o cuéntame algo más de ti.",
+                       buttons=[btn("Contarte algo más", "add_more"), btn("Volver a lo que descubrimos", "show_discovery")]))
     elif phase == "add_more":
-        out.append(msg("Cuéntame algo más que te guste hacer o que te salga bien.", chips=AREA_EXAMPLES[4:]))
+        out.append(msg("Cuéntame algo más de ti que creas que no vimos: algo que disfrutes, que te salga bien o "
+                       "que te importe.", chips=AREA_EXAMPLES[4:]))
     elif phase == "ask_budget":
         out.append(msg("Una última pregunta (opcional): ¿cuánto podría invertir tu familia al mes en tus estudios? "
-                       "Me sirve para priorizar opciones realistas.",
+                       "Me sirve para mostrarte caminos realistas.",
                        buttons=[btn("Hasta S/ 500", "budget", 500), btn("Hasta S/ 1000", "budget", 1000),
                                 btn("Hasta S/ 2000", "budget", 2000), btn("Prefiero no decir", "budget", None)]))
     elif phase == "results":
         out += run_recommendations(state, ctx)
     elif phase == "share":
-        out.append(msg("¡Listo! Aquí tienes un resumen para compartir con tu familia. Puedes copiarlo o imprimirlo.",
+        out.append(msg("¡Listo! Este es tu reporte para compartir con tu familia. Puedes copiarlo, imprimirlo o enviarlo.",
                        payload=family_summary(state, ctx),
                        buttons=[btn("Volver a mis caminos", "show_results"), btn("Empezar de nuevo", "restart")]))
     return out
 
 
 def run_recommendations(state, ctx):
+    """Etapa 5: caminos compatibles. El motor determinista decide; la IA solo redacta el «¿por qué?»."""
     result = engine.generate_recommendations(state["profile"], ctx["carreras"], ctx["cfg"])
     if result["status"] == "sin_datos":
         state["phase"] = "no_data"
@@ -655,7 +790,7 @@ def run_recommendations(state, ctx):
                     buttons=[btn("Reintentar", "show_results")])]
     if result["status"] == "info_insuficiente":
         state["phase"] = "add_more"
-        return [msg("Aún no te conozco lo suficiente para darte buenas recomendaciones (y no quiero darte opciones "
+        return [msg("Aún no te conozco lo suficiente para mostrarte caminos (y no quiero darte opciones "
                     "genéricas). ¿Me cuentas al menos una actividad que disfrutes? Por ejemplo:",
                     chips=AREA_EXAMPLES)]
     recs = result["recommendations"]
@@ -664,22 +799,34 @@ def run_recommendations(state, ctx):
         r["tarjeta_familia"] = family_card(c, ctx["carreras"])
         r["evidencia"] = engine.evidence(c, state["answers"])
         r["senales"] = len({s for e in r["evidencia"] for s in e["senales"]})
+        r["porque"] = disc.why_text(r["nombre"], r["evidencia"])
         r["favorito"] = bool(state.get("favorito") and state["favorito"]["id"] == r["id"])
+    ia = llm.explain_paths(ctx["cfg"], [{"id": r["id"], "nombre": r["nombre"],
+                                         "frases": [e["frase"] for e in r["evidencia"]],
+                                         "senales": list(dict.fromkeys(s for e in r["evidencia"] for s in e["senales"]))}
+                                        for r in recs if r["evidencia"]])
+    for r in recs:
+        if r["id"] in ia:
+            r["porque"], r["porque_ia"] = ia[r["id"]], True
     state["recommendations"] = [{"id": r["id"], "nombre": r["nombre"], "compatibilidad": r["compatibilidad"],
                                  "score": r["score"], "tipo": r["tipo"], "duracion_anios": r["duracion_anios"],
                                  "pension_min": r["pension_min"], "pension_max": r["pension_max"]} for r in recs]
-    intro = "Encontré estos caminos para ti:"
+    intro = "Estos son caminos compatibles contigo. No son una decisión: son opciones para explorar."
     if result["filtro_presupuesto"] is not None or result["filtro_economico"]:
-        intro = "Encontré estos caminos para ti, priorizando opciones que se ajustan a tu presupuesto:"
+        intro += " Prioricé las que se ajustan a tu presupuesto."
     out = [msg(intro, payload={"type": "recommendations", "data": recs})]
     if result["fuera_de_presupuesto"]:
-        out.append(msg("Nota: algunas opciones superan el presupuesto indicado; las incluyo porque encajan contigo. "
-                       "Revisa si tienen opción pública o becas."))
-    out.append(msg("Cada camino muestra **por qué** te lo recomiendo, con tus propias palabras. Toca “Ver detalles” "
-                   "para requisitos, costos y salidas laborales, o ⭐ en el que más te entusiasme para preparar la "
-                   "conversación con tu familia.",
+        out.append(msg("Nota: algunas opciones superan el presupuesto indicado; las incluyo porque son compatibles "
+                       "contigo. Revisa si tienen opción pública o becas."))
+    out.append(msg("Cada camino explica **por qué** es compatible contigo, con tus propias palabras. Toca «Ver más» "
+                   "para requisitos, costos, un *reality check* y distintas rutas para llegar; o ⭐ en el que más te "
+                   "entusiasme para preparar la conversación con tu familia.",
                    buttons=[btn("Comparar opciones", "compare"),
-                            btn("👨‍👩‍👧 Preparar conversación familiar", "family_prep")]))
+                            btn("👨‍👩‍👧 Compartir con mi familia", "family_prep")]))
+    infl = disc.influences(state)
+    if infl:
+        out.append(msg("Y algo para pensar, sin juzgar: ¿de quién es la voz que más aparece en tu decisión?",
+                       payload={"type": "influences", "data": infl}))
     out.append(msg("Y para que esto no se quede en ideas, aquí van tus próximos pasos 🚀",
                    payload={"type": "roadmap", "data": roadmap(state, ctx)}))
     return out
@@ -688,6 +835,9 @@ def run_recommendations(state, ctx):
 # ---------------------------------------------------------------- manejo de turnos
 
 def handle(state, message=None, action=None, value=None, ctx=None):
+    # un estado de una versión anterior (cuestionario fijo) no es compatible: empezamos de nuevo
+    if state and state.get("version") != STATE_VERSION:
+        state, action = None, "init"
     state = copy.deepcopy(state) if state else new_state()
     out = []
     text = (message or "").strip()
@@ -698,13 +848,6 @@ def handle(state, message=None, action=None, value=None, ctx=None):
     if action == "back" or (text and normalize(text) in ("atras", "volver", "regresar")):
         prev = BACK.get(state["phase"], state["phase"])
         return _resp(state, ask(state, prev, ctx, prefix="Volvamos un paso."), ctx)
-    if text and contains_any(normalize(text), COMPAT_QUESTION):
-        live = live_compat(state, ctx)
-        if not live:
-            return _resp(state, [msg("Todavía no te conozco lo suficiente. Cuéntame qué te gusta y verás tu "
-                                     "compatibilidad subir 🎯")], ctx)
-        return _resp(state, [msg("Así vas ahora mismo 👇 Mientras más me cuentes, más afino.",
-                                 payload={"type": "compat", "data": live})], ctx)
 
     if text and state["phase"] not in ("ask_name", "ask_age"):
         out += concern_messages(state, detect_concerns(text), ctx, text)
@@ -716,58 +859,54 @@ def handle(state, message=None, action=None, value=None, ctx=None):
     return _resp(state, out, ctx)
 
 
-COMPAT_QUESTION = ["que tanto me adapta", "que tan compatible", "cuanto encajo", "que tanto encajo",
-                   "mi compatibilidad", "como voy", "que tan bien encajo"]
-
-
-def live_compat(state, ctx):
-    """Barra en tiempo real (spec-req Req 3): solo con algo de perfil y entre los pasos 2 y 4."""
-    if not ctx or PHASE_STEP.get(state["phase"], 1) not in (2, 3, 4):
+def live_signals(state):
+    """«Lo que voy descubriendo de ti»: señales reales (no carreras ni porcentajes) durante la conversación."""
+    if PHASE_STEP.get(state["phase"], 1) not in (2, 3):
         return None
-    p = state["profile"]
-    if not (p["areas"] or p["keywords"] or p["fortalezas"] or p["cursos"]):
-        return None
-    live = engine.live_compatibility(p, ctx["carreras"], ctx["cfg"])
-    if not live:
-        return None
-    # Señales reales (lo que el estudiante dijo), no un porcentaje: la barra crece con cada señal nueva.
     senales = []
     for ans in state["answers"].values():
-        senales += _signals(ans)
-    live["senales"] = list(dict.fromkeys(senales))
-    return live
+        senales += disc.moment_signals(ans) + list(ans.get("palabras") or [])
+    senales = list(dict.fromkeys(senales))
+    return senales or None
 
 
 def _resp(state, messages, ctx=None):
-    return {"state": state, "messages": messages, "progress": progress(state), "compat": live_compat(state, ctx)}
+    return {"state": state, "messages": messages, "progress": progress(state), "senales": live_signals(state)}
 
 
 def _handle_action(state, action, value, ctx):
-    cfg = ctx["cfg"]
     if action == "start":
         return ask(state, "ask_name", ctx)
     if action == "age_continue":
-        return ask(state, "q1", ctx, prefix="¡Genial, sigamos! Igual puede servirte como referencia.")
+        return ask(state, "explore", ctx, prefix="¡Genial, sigamos! Igual puede servirte como referencia.")
     if action == "general_tips":
         return [msg("Algunas ideas generales: 1) anota qué actividades disfrutas, 2) conversa con personas que "
                     "trabajan en lo que te interesa, 3) visita ferias vocacionales, 4) habla con el orientador "
                     "de tu colegio.", buttons=[btn("Continuar de todos modos", "age_continue")])]
-    if action == "confirm_profile":
-        return ask(state, "ask_budget", ctx, prefix="¡Perfecto! 💪")
-    if action == "edit_profile":
-        return ask(state, "edit", ctx)
-    if action == "redo":
-        if value in ("q1", "q2", "q3"):
-            state["answers"].pop(value, None)
-            if value == "q1":
-                state["answers"].pop("q1_follow", None)
+    if action == "finish_explore":
+        return _go_discover(state, ctx, prefix="¡Gracias por contarme todo esto!")
+    if action == "show_discovery":
+        return _go_discover(state, ctx)
+    if action == "reject_discovery":
+        if value and value not in state["descartados"]:
+            state["descartados"].append(value)
+            if value.startswith("p:"):
+                concern = value[2:]
+                if concern in state["profile"]["preocupaciones"]:
+                    state["profile"]["preocupaciones"].remove(concern)
+                if concern == "economica":
+                    state["profile"]["preocupacion_economica"] = False
+                if concern == "duracion":
+                    state["profile"]["prefiere_corta"] = False
             recompute_profile(state)
-            state["redo"] = True
-            return ask(state, value, ctx)
+        return _go_discover(state, ctx, prefix="Gracias por decírmelo. Lo quité: tú te conoces mejor que nadie.")
+    if action == "confirm_profile":
+        return ask(state, "ask_budget", ctx, prefix="¡Qué bueno que te reconozcas! 💪 Ahora sí, hablemos de caminos.")
+    if action in ("edit_profile", "add_more", "redo"):
         return ask(state, "add_more", ctx)
     if action == "budget":
         state["profile"]["presupuesto"] = to_number(value) if value is not None else None
-        return [msg("Estoy buscando las mejores opciones para ti… 🔎")] + ask(state, "results", ctx)
+        return [msg("Buscando caminos compatibles contigo… 🔎")] + ask(state, "results", ctx)
     if action in ("show_results", "recalc"):
         prefix = "Recalculé tus caminos con lo que me contaste." if action == "recalc" else None
         return ask(state, "results", ctx, prefix=prefix)
@@ -775,8 +914,8 @@ def _handle_action(state, action, value, ctx):
         return _details(state, value, ctx)
     if action == "compare":
         state["phase"] = "results"
-        return [msg("Aquí puedes comparar tus opciones lado a lado. Usa “Mis prioridades” para decirme qué te "
-                    "importa más y te diré cuál se ajusta mejor.",
+        return [msg("Aquí puedes comparar tus opciones lado a lado. Usa «Mis prioridades» para decirme qué te "
+                    "importa más y te mostraré cuál se ajusta mejor a eso.",
                     payload={"type": "comparison", "data": _comparison_data(state, ctx)})]
     if action == "priorities":
         state["priorities"] = value or {}
@@ -784,9 +923,10 @@ def _handle_action(state, action, value, ctx):
         data = _comparison_data(state, ctx)
         data["ajuste"] = fit
         if not fit["mejor"]:
-            return [msg("Primero necesito tus recomendaciones.")]
+            return [msg("Primero necesito tus caminos compatibles.")]
         return [msg(f"Según tus prioridades ({fit['motivo']}), el camino mejor ajustado es "
-                    f"**{fit['mejor']['nombre']}**. Puedes mover tus prioridades cuando quieras y lo recalculo.",
+                    f"**{fit['mejor']['nombre']}**. Es un dato para pensar, no una decisión: puedes mover tus "
+                    "prioridades cuando quieras.",
                     payload={"type": "comparison", "data": data},
                     buttons=[btn("Compartir con mi familia", "share")])]
     if action == "share":
@@ -798,14 +938,14 @@ def _handle_action(state, action, value, ctx):
         state["favorito"] = {"id": c["id"], "nombre": c.get("nombre"), "frase": None}
         state["phase"] = "why_fav"
         return [msg(f"⭐ ¡Buena elección! En una frase: ¿por qué **{c.get('nombre')}** te importa? "
-                    "Es lo que más convence a una familia.",
+                    "Es lo que más ayuda a que tu familia te entienda.",
                     buttons=[btn("Prefiero no escribirlo", "fav_skip")])]
     if action == "fav_skip":
         state["phase"] = "share"
         return family_options(state)
     if action == "family_prep":
         if not state["recommendations"]:
-            return [msg("Primero necesito tus recomendaciones.")]
+            return [msg("Primero necesito tus caminos compatibles.")]
         if not state.get("favorito"):
             return [msg("¿Cuál de tus caminos te entusiasma más? Con ese preparamos la conversación.",
                         buttons=[btn(f"⭐ {r['nombre']}", "favorite", r["id"]) for r in state["recommendations"]])]
@@ -813,7 +953,7 @@ def _handle_action(state, action, value, ctx):
         return family_options(state)
     if action == "sobremesa":
         if not state["recommendations"]:
-            return [msg("Primero necesito tus recomendaciones.")]
+            return [msg("Primero necesito tus caminos compatibles.")]
         state["phase"] = "sobremesa"
         return [sobremesa_form(state, ctx)]
     if action == "sobremesa_result":
@@ -837,13 +977,16 @@ def _comparison_data(state, ctx):
 
 
 def _details(state, cid, ctx):
+    """Datos verificables + Reality Check + Career GPS de un camino."""
     c = _career(ctx, cid)
     if not c:
         return [msg("No encontré ese camino en los datos.")]
     if cid not in state["viewed"]:
         state["viewed"].append(cid)
-    out = [msg(f"Esto es lo que necesitas saber sobre {c.get('nombre')}:", payload=details_payload(c))]
-    out.append(msg(REFLECTIVE[(len(state["viewed"]) - 1) % len(REFLECTIVE)]))
+    payload = details_payload(c, ctx["carreras"])
+    out = [msg(f"Esto es lo que necesitas saber sobre {c.get('nombre')}:", payload=payload)]
+    preguntas = payload["data"]["reality"]["preguntas"]
+    out.append(msg("Antes de elegir, pregúntate: " + preguntas[(len(state["viewed"]) - 1) % len(preguntas)]))
     if len(state["viewed"]) >= 2 and not state["compare_offered"]:
         state["compare_offered"] = True
         out.append(msg("Ya revisaste más de un camino. ¿Quieres compararlos lado a lado?",
@@ -875,26 +1018,31 @@ def _handle_text(state, text, ctx, had_concern=False):
         lo, hi = int(cfg.get("edad_min") or 15), int(cfg.get("edad_max") or 17)
         if age < lo or age > hi:
             state["phase"] = "age_out"
-            return [msg(f"Camino Real está diseñado para estudiantes de {lo} a {hi} años, pero igual puedo darte "
+            return [msg(f"PathFinder está diseñado para estudiantes de {lo} a {hi} años, pero igual puedo darte "
                         "orientación general.",
                         buttons=[btn("Continuar de todos modos", "age_continue"),
                                  btn("Ver consejos generales", "general_tips")])]
-        return ask(state, "q1", ctx, prefix="¡Genial! Ahora quiero conocerte mejor.")
+        return ask(state, "explore", ctx, prefix="¡Genial! No hay respuestas correctas: cuéntame como si "
+                                                 "conversáramos.")
 
-    if phase in ("q1", "q1_follow", "q2", "q3", "add_more"):
-        return _exploration(state, text, ctx, had_concern)
+    if phase in ("explore", "add_more"):
+        used_ai = []
+        return _tag_ai(_explore_turn(state, text, ctx, had_concern, used_ai), bool(used_ai))
 
-    if phase in ("summary", "edit"):
+    if phase in ("discover", "edit"):
         t = normalize(text)
-        if t.startswith(("si", "ok", "de acuerdo", "esta bien", "correcto", "claro")):
+        if t.startswith(("si", "ok", "de acuerdo", "esta bien", "correcto", "claro", "ya", "dale", "listo")):
             return _handle_action(state, "confirm_profile", None, ctx)
         if t.startswith("no") or "cambiar" in t:
             return ask(state, "edit", ctx)
         ans = analyze_answer(text, "comentario", cfg)
         used_ai = ans.pop("_ia", False)
+        if not any(ans[k] for k in ("areas", "keywords", "fortalezas", "valores", "aprendizaje")) and not had_concern:
+            return [msg("¿Te reconoces en lo que descubrimos? Puedes tocar «Sí, eso me representa», marcar «No soy yo» "
+                        "en lo que no encaje o contarme algo más de ti.")]
         state["answers"][f"extra{len(state['answers'])}"] = ans
         recompute_profile(state)
-        return _tag_ai(ask(state, "summary", ctx, prefix="Lo agregué a tu perfil."), used_ai)
+        return _tag_ai(_go_discover(state, ctx, prefix="Lo sumé a lo que sé de ti."), used_ai)
 
     if phase == "ask_budget":
         if is_dont_know(text) or "prefiero" in normalize(text):
@@ -927,22 +1075,23 @@ def _tag_ai(messages, used_ai):
     return messages
 
 
-def _exploration(state, text, ctx, had_concern):
-    used_ai = []
-    out = _exploration_inner(state, text, ctx, had_concern, used_ai)
-    return _tag_ai(out, bool(used_ai))
-
-
-def _exploration_inner(state, text, ctx, had_concern, used_ai):
+def _explore_turn(state, text, ctx, had_concern, used_ai):
+    """Un turno de la entrevista: escuchar → interpretar → decidir si profundizar, preguntar otra cosa o
+    mostrar lo descubierto."""
     phase = state["phase"]
-    cfg = ctx["cfg"]
-    question = QUESTIONS.get(phase, "¿Qué más te gusta?")
-    ans = analyze_answer(text, question, cfg, courses_question=(phase == "q2"))
+    t = normalize(text)
+    if (phase == "explore" and state.get("turn", 0) >= 3 and len(t) < 40
+            and contains_any(" " + t + " ", FINISH_WORDS)):
+        return _go_discover(state, ctx, prefix="¡Gracias por contarme todo esto!")
+    q = state.get("current_q") or {}
+    ans = analyze_answer(text, q.get("text") or "Cuéntame algo de ti", ctx["cfg"])
     if ans.pop("_ia", False):
         used_ai.append(True)
-    nothing = not ans["areas"] and not ans["keywords"] and not ans["fortalezas"] and not ans["cursos"]
+    nothing = not any(ans[k] for k in ("areas", "keywords", "fortalezas", "cursos", "valores", "aprendizaje"))
+    dont_know = is_dont_know(text)
 
-    if (is_dont_know(text) or nothing) and phase in ("q1", "add_more") and state.get("retries", 0) < 2:
+    # sin ningún interés todavía: no avanzamos, ayudamos con ejemplos (máx. 2 veces)
+    if (dont_know or nothing) and not state["profile"]["areas"] and state.get("retries", 0) < 2:
         state["retries"] = state.get("retries", 0) + 1
         if had_concern:
             return [msg("Cuando te sientas listo/a, cuéntame alguna actividad que disfrutes. Por ejemplo:",
@@ -950,19 +1099,19 @@ def _exploration_inner(state, text, ctx, had_concern, used_ai):
         return [msg("¡No te preocupes! A muchos les pasa. Piensa en lo que haces cuando nadie te pide nada. "
                     "¿Alguna de estas se parece a ti?", chips=AREA_EXAMPLES)]
 
-    state["answers"][phase] = ans
-    recompute_profile(state)
+    if not dont_know:
+        state["turn"] = state.get("turn", 0) + 1
+        state["answers"][f"t{state['turn']}"] = {**ans, "qid": q.get("id")}
+        recompute_profile(state)
+    else:
+        state["turn"] = state.get("turn", 0) + 1  # una pregunta sin respuesta también cuenta: pasamos a otra
 
-    if phase == "q1" and ans["keywords"]:
-        kw = display_word(text, ans["keywords"][0])
-        state["phase"] = "q1_follow"
-        return [msg(f"¡Qué bien! ¿Qué es lo que más te gusta de “{kw}”? Por ejemplo, ¿crear, aprender, "
-                    "compartirlo con otros, resolver retos?")]
-    if state.pop("redo", False) or phase == "add_more":
-        return ask(state, "summary", ctx, prefix="¡Gracias! Actualicé tu perfil.")
-    nxt = {"q1": "q2", "q1_follow": "q2", "q2": "q3", "q3": "summary"}[phase]
-    prefix = "¡Interesante!" if nxt != "summary" else "¡Gracias por contarme todo esto!"
-    return ask(state, nxt, ctx, prefix=prefix)
+    if phase == "add_more":
+        return _go_discover(state, ctx, prefix="¡Gracias! Lo sumé a lo que sé de ti.")
+    if _interview_done(state):
+        return _go_discover(state, ctx, prefix="¡Gracias por contarme todo esto!")
+    prefix = "¡Tranqui! Pasemos a otra cosa." if dont_know else (None if had_concern else _ack(ans))
+    return _ask_question(state, ctx, last=None if dont_know else ans, prefix=prefix)
 
 
 def _free_question(state, text, ctx, had_concern):

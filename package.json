@@ -2,7 +2,7 @@
   "name": "mi-vibe",
   "version": "1.0.0",
   "private": true,
-  "description": "Monorepo de Camino Real: backend Flask (motor de recomendación + Gemini) y frontend Angular.",
+  "description": "Monorepo de PathFinder: backend Flask (motor de recomendación + Gemini) y frontend Angular.",
   "engines": {
     "node": "^22.22.3 || >=24.15.0"
   },

@@ -40,7 +40,7 @@ import { money } from '../core/format';
       <button type="button" class="btn btn-primary mt-5 w-full" [disabled]="!ready() || sent()" (click)="submit()">
         Ver lo que dicen los datos →
       </button>
-      <p class="mt-2 text-xs muted">Sus respuestas se quedan en este celular. Camino Real no guarda datos personales.</p>
+      <p class="mt-2 text-xs muted">Sus respuestas se quedan en este celular. PathFinder no guarda datos personales.</p>
     </section>
   `,
 })

@@ -1,7 +1,7 @@
 {
-  "name": "Camino Real · Orientador vocacional",
-  "short_name": "Camino Real",
-  "description": "Descubre caminos de estudio que vayan contigo",
+  "name": "PathFinder · Descubrimiento personal",
+  "short_name": "PathFinder",
+  "description": "Los tests vocacionales te preguntan quién eres. PathFinder te ayuda a descubrirlo.",
   "lang": "es",
   "start_url": "/",
   "scope": "/",

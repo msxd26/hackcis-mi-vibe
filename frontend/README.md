@@ -1,4 +1,4 @@
-# frontend · Camino Real (Angular)
+# frontend · PathFinder (Angular)
 
 Parte del monorepo **mi-vibe**: los comandos, el guion de la demo y la documentación están en el
 [README de la raíz](../README.md).

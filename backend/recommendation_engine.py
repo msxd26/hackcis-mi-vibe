@@ -89,17 +89,6 @@ def evidence(career, answers, limit=3):
     return out[:limit]
 
 
-def live_compatibility(profile, carreras, cfg, top=3):
-    """Barra de compatibilidad en tiempo real (spec-req Req 3): mejor puntaje actual y carreras que lo sostienen."""
-    if not carreras:
-        return None
-    scored = sorted(((score_career(c, profile)[0], c) for c in carreras), key=lambda x: x[0], reverse=True)
-    best = scored[0][0]
-    return {"score": best, "nivel": compat_level(best, cfg),
-            "top": [{"nombre": c.get("nombre"), "score": sc, "nivel": compat_level(sc, cfg)}
-                    for sc, c in scored[:top] if sc > 0]}
-
-
 def compat_level(score, cfg):
     if score >= float(cfg.get("umbral_alta") or 60):
         return "alta"

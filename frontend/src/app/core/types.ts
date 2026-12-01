@@ -1,4 +1,4 @@
-/** Contratos con el backend Flask de Camino Real (Hackaton/src/backend/app.py). */
+/** Contratos con el backend Flask de PathFinder (backend/app.py). */
 
 export type Nivel = 'alta' | 'media' | 'baja';
 
@@ -10,8 +10,29 @@ export interface Recommendation {
   opcion_publica?: string | null; score: number; compatibilidad: Nivel; razones?: string[];
   intereses_match?: string[]; fortalezas_match?: string[]; dentro_presupuesto?: boolean;
   tarjeta_familia?: string;
-  /** «Por lo que dijiste»: frases del estudiante que sostienen la recomendación. */
+  /** «Por lo que dijiste»: frases del estudiante que sostienen el camino. */
   evidencia?: Evidence[]; senales?: number; favorito?: boolean;
+  /** «¿Por qué?» en lenguaje natural (plantilla determinista o redactado por la IA con la misma evidencia). */
+  porque?: string; porque_ia?: boolean;
+}
+
+/** Etapas 3 y 4: «Esto descubrimos sobre ti» + «Momentos que nos ayudaron a entenderte». */
+export interface Discovery {
+  nombre?: string | null;
+  descubrimientos: { id: string; tipo: 'fortaleza' | 'aprendizaje' | 'interes' | 'valor' | 'preocupacion'; texto: string; yo: string; frase: string | null }[];
+  momentos: { titulo: string; frase: string; senales: string[] }[];
+}
+
+/** Etapa 6: detector de influencias (para reflexionar, no para juzgar). */
+export interface Influences {
+  reparto: { tu_voz: number; familia: number; entorno: number };
+  valoras: string[]; aparece: string[]; lectura: string;
+}
+
+export interface RealityCheck { atractivo: string[]; desafiante: string[]; preguntas: string[]; nota: string; }
+export interface Gps {
+  meta: string;
+  rutas: { letra: string; id: string; pasos: string[]; duracion: string | null; desde: string | null }[];
 }
 
 export interface Evidence { frase: string; senales: string[]; }
@@ -38,6 +59,7 @@ export interface Details {
     ejemplos?: string | null; explicacion?: string;
   };
   salidas: string[]; opcion_publica?: string | null; becas?: string | null;
+  reality?: RealityCheck; gps?: Gps | null;
 }
 
 export interface ComparisonColumn {
@@ -60,30 +82,28 @@ export interface FamilySummary {
   recomendaciones: { nombre: string; tipo: string; duracion: string; costo: string; salidas: string; compatibilidad: Nivel }[];
 }
 
-export interface Compat {
-  score: number; nivel: Nivel; senales?: string[];
-  top: { nombre: string; score: number; nivel: Nivel }[];
-}
-
 export type Payload =
   | { type: 'recommendations'; data: Recommendation[] }
   | { type: 'details'; data: Details }
   | { type: 'comparison'; data: Comparison }
   | { type: 'family_summary'; data: FamilySummary }
   | { type: 'roadmap'; data: Roadmap }
-  | { type: 'compat'; data: Compat }
+  | { type: 'discovery'; data: Discovery }
+  | { type: 'influences'; data: Influences }
   | { type: 'sobremesa_form'; data: SobremesaForm }
   | { type: 'sobremesa'; data: Sobremesa };
 
 export interface BotMessage {
   text?: string; buttons?: ChatButton[]; chips?: string[]; payload?: Payload;
-  ia?: boolean; ia_analisis?: boolean;
+  ia?: boolean; ia_analisis?: boolean; ia_pregunta?: boolean;
 }
 
 export interface Progress { step: number; total: number; label: string; steps: string[]; }
 
 export interface ChatResponse {
-  state: unknown; messages: BotMessage[]; progress: Progress; compat: Compat | null;
+  state: unknown; messages: BotMessage[]; progress: Progress;
+  /** «Lo que voy descubriendo de ti»: señales reales durante la conversación (nunca carreras). */
+  senales: string[] | null;
 }
 
 export type LogEntry =

@@ -1,26 +1,30 @@
 # mi-vibe 🧭
 
-Monorepo de **Camino Real**: orientador vocacional para estudiantes de 4.° y 5.° de secundaria
-(15-17 años) en Perú.
+Monorepo de **PathFinder**: una experiencia de descubrimiento personal guiada por IA para estudiantes de
+4.° y 5.° de secundaria (15-17 años) en Perú. La orientación vocacional ocurre después.
 
-> **Camino Real te ayuda a entender por qué una carrera encaja contigo, y a explicárselo a tu familia.**
+> **Los tests vocacionales te preguntan quién eres. PathFinder te ayuda a descubrirlo.**
 
-El estudiante conversa, ve **por qué** se le recomienda cada camino con sus propias palabras y prepara
-la conversación con su familia en el **Modo sobremesa**. La IA (Gemini) escucha y explica; el motor
-determinista decide **solo** con los datos cargados (`manantial-carreras.csv` y `manantial-perfiles.csv`).
+El estudiante **conversa por voz o texto** (sin cuestionario fijo: cada pregunta depende de lo que contó),
+ve **«Esto descubrimos sobre ti»** y los momentos que lo revelaron, luego **caminos compatibles** con su
+«¿por qué?», un detector de influencias, un *reality check* y varias rutas (Career GPS), y comparte un
+**reporte familiar** o usa el **Modo sobremesa**. La IA (Gemini, opcional) escucha, interpreta, elige la
+siguiente pregunta y explica; el motor determinista decide **solo** con los datos cargados
+(`manantial-carreras.csv` y `manantial-perfiles.csv`). Detalle de la evolución: `docs/pathfinder-evolucion.md`.
 
 ```
 mi-vibe/
 ├── backend/          Flask: API, motor de recomendación, chatbot, Gemini (opcional)
 │   ├── app.py            API + sirve el build del frontend en producción
-│   ├── chatbot_engine.py conversación, espejo, favorito, modo sobremesa, guía familiar
+│   ├── chatbot_engine.py entrevista adaptativa, favorito, modo sobremesa, reporte familiar
+│   ├── discovery.py      descubrimientos, momentos, influencias, reality check, career GPS, «¿por qué?»
 │   ├── recommendation_engine.py  puntaje, evidencia «por lo que dijiste», presupuesto
 │   ├── csv_loader.py · schema.py · taxonomy.py · llm.py · storage.py · textutil.py
 │   ├── data/             JSON cargados desde /admin (ignorados por git: config.json lleva la API key)
 │   └── tests/            pytest
 ├── frontend/         Angular 22 + Tailwind 4 (PWA, modo oscuro)
 │   └── src/app/          pages/chat (estudiante) · pages/admin (equipo) · components · services
-├── docs/             requisitos, diseño, specs «versión ganadora» (spec-req, spec-ui-ux)
+├── docs/             requisitos, diseño, specs, spec-mejora (visión PathFinder) y pathfinder-evolucion
 ├── scripts/mi-vibe.mjs   comandos del monorepo
 └── package.json
 ```
@@ -51,20 +55,22 @@ al jurado cuándo intervino Gemini.
 
 ## Guion de la demo (3 minutos)
 
-1. Sofía (16) conversa: «me gusta ver videos, dibujar y crear cosas en la computadora», «diseñar logos y
-   editar videos para redes», «Arte y Cultura, Comunicación» y «cuando diseñé el afiche del colegio.
-   Mis papás piensan que el diseño no da trabajo estable».
-2. **El espejo**: «Cuando dijiste “…”, entendí: …». Confirma y elige «Hasta S/ 1000».
-3. **3 caminos con su porqué** («💬 Por lo que dijiste»). ☆ «Es mi favorito» en **Diseño Gráfico**
-   y escribe por qué: «quiero crear marcas que la gente recuerde».
-4. **Modo sobremesa** → se le pasa el celular a un juez: «Usted es el papá de Sofía». Marca **Papá**,
-   **Que no consiga trabajo**, **Que demore muchos años** y **Hasta S/ 600**.
-5. Aparece **Sofía quiere / Papá teme / Los datos dicen** y **🤝 Un camino que respeta a los dos**:
-   Marketing Digital y Publicidad (misma área, 3 años, desde S/ 350).
-6. «Guardar como guía familiar».
+1. Sofía (16) toca 🎙️ y cuenta: «me gusta editar videos y dibujar». PathFinder **profundiza** en eso
+   («Me contaste de «dibujar». Cuando creas algo visual, ¿qué disfrutas más…?»). Luego: «cuando organicé el
+   campeonato del colegio», «busco tutoriales y lo pruebo», «tener libertad para crear mis cosas, pero mis papás
+   piensan que el diseño no da trabajo estable».
+2. **Esto descubrimos sobre ti** (sin carreras todavía): «Te gusta crear cosas desde cero», «Aprendes mejor
+   haciendo que leyendo», «La opinión de tu familia pesa mucho…», cada uno con la frase que lo sostiene, y los
+   **momentos** que lo revelaron. Marca «No soy yo» en uno y confirma. Elige «Hasta S/ 1000».
+3. **Caminos compatibles contigo**, cada uno con su **¿Por qué?** en sus palabras, y el **detector de
+   influencias** (tu voz / familia / entorno). «Ver más» en Diseño Gráfico: **reality check** y **Career GPS**.
+4. ⭐ «Es mi favorito» en **Diseño Gráfico** → «quiero crear marcas que la gente recuerde».
+5. **Modo sobremesa** → se le pasa el celular a un juez: «Usted es el papá de Sofía». Marca **Papá**,
+   **Que no consiga trabajo**, **Que demore muchos años** y **Hasta S/ 600** → **🤝 Un camino que respeta a los dos**.
+6. «Guardar como guía familiar»: reporte con Quién soy, Qué descubrimos, Qué me preocupa, costos, duración,
+   opciones públicas y preguntas para conversar en casa.
 
-Usa exactamente esas respuestas: con solo «Hasta S/ 600», Diseño Gráfico ya entra en el presupuesto y no
-aparece la alternativa.
+La conversación es adaptativa: las preguntas exactas cambian según lo que se responda (y más aún con Gemini).
 
 ## Completar los datos desde la web (`/admin`)
 
@@ -91,7 +97,11 @@ solo usa intereses y la guía familiar responde «no tenemos un dato confiable»
 
 El servidor **no guarda datos del estudiante ni de su familia**: la conversación (incluido el Modo sobremesa)
 vive en el `localStorage` del navegador y se borra tras 30 min de inactividad (configurable). Si se activa
-Gemini, solo se envían las respuestas sobre intereses, nunca el nombre ni la edad.
+Gemini, solo se envían las respuestas de la conversación, nunca el nombre ni la edad.
+
+**Voz:** usa la Web Speech API del navegador (gratuita). Nuestro servidor solo recibe el texto reconocido, pero
+en Chrome el reconocimiento de voz lo procesa Google. En navegadores sin soporte (p. ej. Firefox) el micrófono
+no aparece y se conversa por texto. Las respuestas se leen en voz alta solo si el estudiante habló (🔊 lo apaga).
 
 ## Despliegue (un solo servicio)
 

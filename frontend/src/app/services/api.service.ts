@@ -68,7 +68,7 @@ export class ApiService {
 export function errorText(e: unknown): string {
   const err = e as { error?: { error?: string; errores?: string[] }; message?: string; name?: string; status?: number };
   if (err?.name === 'TimeoutError') return 'Tardó demasiado en responder.';
-  if (err?.status === 0) return 'Sin conexión con el servidor de Camino Real (¿está corriendo en el puerto 5000?).';
+  if (err?.status === 0) return 'Sin conexión con el servidor de PathFinder (¿está corriendo en el puerto 5000?).';
   if (err?.status === 401) return 'No autorizado: escribe el token de administración arriba.';
   if (err?.error?.errores?.length) return err.error.errores.join('\n');
   return err?.error?.error || err?.message || 'Error desconocido';

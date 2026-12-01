@@ -1,10 +1,11 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
-import { Compat, LogEntry, Progress, SendRequest } from '../core/types';
+import { BotMessage, LogEntry, Progress, SendRequest } from '../core/types';
 
-const KEY = 'caminoReal.angular.v1';
+/** v2: entrevista adaptativa de PathFinder (el estado del cuestionario fijo anterior no es compatible). */
+const KEY = 'pathfinder.v2';
 
-interface Saved { state: unknown; log: LogEntry[]; progress: Progress | null; compat: Compat | null; lastActive: number; }
+interface Saved { state: unknown; log: LogEntry[]; progress: Progress | null; senales: string[] | null; lastActive: number; }
 
 /**
  * Conversación del estudiante. El estado vive SOLO en este navegador (localStorage) y expira
@@ -16,7 +17,9 @@ export class SessionService {
 
   readonly log = signal<LogEntry[]>([]);
   readonly progress = signal<Progress | null>(null);
-  readonly compat = signal<Compat | null>(null);
+  readonly senales = signal<string[] | null>(null);
+  /** Mensajes del último turno (para leerlos en voz alta). */
+  readonly lastBatch = signal<BotMessage[]>([]);
   readonly busy = signal(false);
   readonly error = signal<string | null>(null);
   /** Índice del primer mensaje del turno actual: solo sus botones quedan activos. */
@@ -66,7 +69,8 @@ export class SessionService {
       const r = await this.api.chat({ state: this.state, message, action, value });
       this.state = r.state;
       this.progress.set(r.progress);
-      this.compat.set(r.compat ?? null);
+      this.senales.set(r.senales ?? null);
+      this.lastBatch.set(r.messages);
       this.log.update((l) => [...l, ...r.messages.map((m): LogEntry => ({ from: 'bot', msg: m }))]);
       this.pending = null;
       this.error.set(null);
@@ -103,7 +107,7 @@ export class SessionService {
     this.state = null;
     this.log.set([]);
     this.progress.set(null);
-    this.compat.set(null);
+    this.senales.set(null);
     this.error.set(null);
   }
 
@@ -117,7 +121,7 @@ export class SessionService {
 
   private persist(): void {
     this.lastActive = Date.now();
-    const data: Saved = { state: this.state, log: this.log(), progress: this.progress(), compat: this.compat(), lastActive: this.lastActive };
+    const data: Saved = { state: this.state, log: this.log(), progress: this.progress(), senales: this.senales(), lastActive: this.lastActive };
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* modo privado */ }
   }
 
@@ -128,7 +132,7 @@ export class SessionService {
         this.state = s.state;
         this.log.set(s.log);
         this.progress.set(s.progress);
-        this.compat.set(s.compat);
+        this.senales.set(s.senales ?? null);
         return true;
       }
       localStorage.removeItem(KEY);
