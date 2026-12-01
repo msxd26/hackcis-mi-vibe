@@ -14,7 +14,7 @@ type Prio = 'duracion' | 'costo' | 'compatibilidad';
     @let c = data();
     <div class="w-full">
       <div class="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-        <table class="w-full min-w-[560px] border-collapse text-sm">
+        <table class="w-full min-w-[420px] border-collapse text-sm">
           <thead>
             <tr>
               <th class="p-2"></th>
@@ -36,17 +36,27 @@ type Prio = 'duracion' | 'costo' | 'compatibilidad';
                 <td class="p-2 align-top" [class]="best() === col.id ? bestCls : ''">{{ costs(col).join(' · ') || 'Nada frente a las otras' }}</td>
               }
             </tr>
-            @for (row of rows; track row.label) {
-              <tr class="border-t border-gray-200 dark:border-gray-700">
-                <th scope="row" class="whitespace-nowrap p-2 text-left font-semibold muted">{{ row.label }}</th>
-                @for (col of c.columnas; track col.id) {
-                  <td class="p-2 align-top" [class]="best() === col.id ? bestCls : ''">{{ row.fn(col) }}</td>
-                }
-              </tr>
-            }
           </tbody>
         </table>
       </div>
+
+      <details class="mt-2 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
+        <summary class="cursor-pointer text-sm font-semibold">Ver los datos lado a lado</summary>
+        <div class="mt-2 overflow-x-auto">
+          <table class="w-full min-w-[480px] border-collapse text-sm">
+            <tbody>
+              @for (row of rows; track row.label) {
+                <tr class="border-t border-gray-200 first:border-t-0 dark:border-gray-700">
+                  <th scope="row" class="whitespace-nowrap p-2 text-left font-semibold muted">{{ row.label }}</th>
+                  @for (col of c.columnas; track col.id) {
+                    <td class="p-2 align-top">{{ row.fn(col) }}</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </details>
 
       <div class="card mt-2">
         <p class="font-semibold">¿Qué te pesa más al decidir?</p>
@@ -105,10 +115,10 @@ export class ComparisonComponent {
 
   protected readonly rows: { label: string; fn: (c: ComparisonColumn) => string }[] = [
     { label: 'Tipo', fn: (c) => c.tipo || '—' },
-    { label: '⏱️ Duración', fn: (c) => `${c.duracion_anios ?? '—'} años` },
-    { label: '💰 Costo/mes', fn: (c) => c.costo },
-    { label: '🎯 Afinidad', fn: (c) => levelOf(c.compatibilidad).label },
-    { label: '💼 Salidas', fn: (c) => (c.salidas || []).join(', ') || '—' },
+    { label: 'Duración', fn: (c) => `${c.duracion_anios ?? '—'} años` },
+    { label: 'Costo/mes', fn: (c) => c.costo },
+    { label: 'Afinidad', fn: (c) => levelOf(c.compatibilidad).label },
+    { label: 'Salidas', fn: (c) => (c.salidas || []).join(', ') || '—' },
   ];
 
   choose(id: Prio, label: string): void {

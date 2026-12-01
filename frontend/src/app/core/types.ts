@@ -16,18 +16,16 @@ export interface Recommendation {
   porque?: string; porque_ia?: boolean;
 }
 
-/** Etapas 3 y 4: «Esto descubrimos sobre ti» + «Momentos que nos ayudaron a entenderte». */
+/** Acto 2 «Me descubro»: momentos (la historia) + retrato + de quién es la voz. Sin carreras. */
 export interface Discovery {
   nombre?: string | null;
   descubrimientos: { id: string; tipo: 'fortaleza' | 'aprendizaje' | 'interes' | 'valor' | 'preocupacion'; texto: string; yo: string; frase: string | null }[];
   momentos: { titulo: string; frase: string; senales: string[] }[];
+  voz?: string | null;
 }
 
-/** Etapa 6: detector de influencias (para reflexionar, no para juzgar). */
-export interface Influences {
-  reparto: { tu_voz: number; familia: number; entorno: number };
-  valoras: string[]; aparece: string[]; lectura: string;
-}
+/** «Cómo sería tu vida aquí»: contexto general del área (o el dato de la carrera si está cargado). */
+export interface CareerLife { dia: string | null; problemas: string | null; personas: string | null; trabajos: string[]; }
 
 export interface RealityCheck { atractivo: string[]; desafiante: string[]; preguntas: string[]; nota: string; }
 export interface Gps {
@@ -59,7 +57,7 @@ export interface Details {
     ejemplos?: string | null; explicacion?: string;
   };
   salidas: string[]; opcion_publica?: string | null; becas?: string | null;
-  reality?: RealityCheck; gps?: Gps | null;
+  vida?: CareerLife | null; reality?: RealityCheck; gps?: Gps | null;
 }
 
 export interface ComparisonColumn {
@@ -89,7 +87,6 @@ export type Payload =
   | { type: 'family_summary'; data: FamilySummary }
   | { type: 'roadmap'; data: Roadmap }
   | { type: 'discovery'; data: Discovery }
-  | { type: 'influences'; data: Influences }
   | { type: 'sobremesa_form'; data: SobremesaForm }
   | { type: 'sobremesa'; data: Sobremesa };
 

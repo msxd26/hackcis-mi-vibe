@@ -51,6 +51,9 @@ CARRERA_FIELDS = [
      "type": "longtext", "required": False, "help": "Para explicar rangos de pensión (Req 5.4)."},
     {"key": "insercion_laboral_meses", "label": "Tiempo promedio de inserción laboral (meses)",
      "type": "number", "required": False, "help": "Solo si hay fuente confiable (Req 7.3)."},
+    {"key": "dia_a_dia", "label": "Cómo es un día en este camino (opcional)", "type": "longtext", "required": False,
+     "aliases": ["un_dia_tipico", "que_haces"],
+     "help": "1-2 frases sobre qué se hace en el día a día. Si está vacío, se usa una descripción general del área."},
 ]
 
 PERFIL_FIELDS = [

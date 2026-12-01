@@ -5,12 +5,12 @@ Monorepo de **PathFinder**: una experiencia de descubrimiento personal guiada po
 
 > **Los tests vocacionales te preguntan quién eres. PathFinder te ayuda a descubrirlo.**
 
-El estudiante **conversa por voz o texto** (sin cuestionario fijo: cada pregunta depende de lo que contó),
-ve **«Esto descubrimos sobre ti»** y los momentos que lo revelaron, luego **caminos compatibles** con su
-«¿por qué?», un detector de influencias, un *reality check* y varias rutas (Career GPS), y comparte un
-**reporte familiar** o usa el **Modo sobremesa**. La IA (Gemini, opcional) escucha, interpreta, elige la
+La experiencia es un viaje en 4 actos: **1. Me escucha** (conversa por voz o texto, sin cuestionario fijo),
+**2. Me descubro** (los momentos que lo revelaron y «así te veo»), **3. Exploro** (caminos con «Porque tú…»,
+cómo sería su vida, lo que le va a pedir y cómo llegar) y **4. Converso en casa** (Modo sobremesa, guía
+familiar y próximos pasos). La IA (Gemini, opcional) escucha, interpreta, elige la
 siguiente pregunta y explica; el motor determinista decide **solo** con los datos cargados
-(`manantial-carreras.csv` y `manantial-perfiles.csv`). Detalle de la evolución: `docs/pathfinder-evolucion.md`.
+(`manantial-carreras.csv` y `manantial-perfiles.csv`). Detalle: `docs/pathfinder-evolucion.md` y `docs/pathfinder-ux-iteracion.md`.
 
 ```
 mi-vibe/
@@ -59,16 +59,18 @@ al jurado cuándo intervino Gemini.
    («Me contaste de «dibujar». Cuando creas algo visual, ¿qué disfrutas más…?»). Luego: «cuando organicé el
    campeonato del colegio», «busco tutoriales y lo pruebo», «tener libertad para crear mis cosas, pero mis papás
    piensan que el diseño no da trabajo estable».
-2. **Esto descubrimos sobre ti** (sin carreras todavía): «Te gusta crear cosas desde cero», «Aprendes mejor
-   haciendo que leyendo», «La opinión de tu familia pesa mucho…», cada uno con la frase que lo sostiene, y los
-   **momentos** que lo revelaron. Marca «No soy yo» en uno y confirma. Elige «Hasta S/ 1000».
-3. **Caminos compatibles contigo**, cada uno con su **¿Por qué?** en sus palabras, y el **detector de
-   influencias** (tu voz / familia / entorno). «Ver más» en Diseño Gráfico: **reality check** y **Career GPS**.
-4. ⭐ «Es mi favorito» en **Diseño Gráfico** → «quiero crear marcas que la gente recuerde».
+2. **El momento WOW — Momentos que me ayudaron a entenderte**: aparecen uno a uno (y se leen en voz alta):
+   «Cuando organicé el campeonato del colegio… Ahí vi liderazgo y organización». Debajo, **Así te veo**
+   («Te gusta crear cosas desde cero», «Aprendes mejor haciendo…») y **¿De quién es la voz?** en una frase.
+   Marca «No me representa» en uno y toca «Sí, ese soy yo». Todavía no se habló de carreras ni de dinero.
+3. **Caminos donde lo que eres encaja**: cada uno empieza con **«Porque tú…»** y cita su frase (el mismo hilo
+   de los momentos). «Cómo sería mi vida aquí» en Diseño Gráfico: el día a día, lo que te va a pedir
+   (*reality check*), cómo llegar (Career GPS) y los datos prácticos plegados.
+4. «⭐ Este me entusiasma» en **Diseño Gráfico** → «quiero crear marcas que la gente recuerde».
 5. **Modo sobremesa** → se le pasa el celular a un juez: «Usted es el papá de Sofía». Marca **Papá**,
    **Que no consiga trabajo**, **Que demore muchos años** y **Hasta S/ 600** → **🤝 Un camino que respeta a los dos**.
-6. «Guardar como guía familiar»: reporte con Quién soy, Qué descubrimos, Qué me preocupa, costos, duración,
-   opciones públicas y preguntas para conversar en casa.
+6. «Guardar como guía familiar»: una carta en primera persona (Quién soy, Qué descubrimos, Qué me preocupa,
+   costos, opciones públicas y preguntas para conversar en casa) y, para cerrar, **tu siguiente paso**.
 
 La conversación es adaptativa: las preguntas exactas cambian según lo que se responda (y más aún con Gemini).
 

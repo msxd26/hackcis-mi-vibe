@@ -1,7 +1,8 @@
 """Motor conversacional de PathFinder (máquina de estados).
 
-Flujo: conversación adaptativa → «Esto descubrimos sobre ti» + momentos → caminos compatibles
-(+ influencias, reality check, career GPS) → reporte familiar / modo sobremesa.
+Flujo en 4 actos: 1) me escucha (conversación adaptativa) → 2) me descubro (momentos + retrato)
+→ 3) exploro caminos (por qué tú, cómo sería tu vida, reality check, career GPS)
+→ 4) converso en casa (presupuesto, modo sobremesa, guía familiar y próximos pasos).
 
 El servidor es *stateless*: el navegador envía el estado completo en cada turno y
 lo guarda en localStorage. Así no se almacenan datos personales en el servidor.
@@ -17,17 +18,17 @@ from taxonomy import AREA_EXAMPLES, area_label, detect_areas, detect_courses, de
 from textutil import contains_any, normalize, to_number
 
 STATE_VERSION = 2
-STEPS = ["Conociéndote", "Conversemos", "Lo que descubrimos", "Caminos compatibles", "En familia"]
+STEPS = ["Conociéndote", "Conversemos", "Lo que vi en ti", "Tus caminos", "En familia"]
 PHASE_STEP = {
     "welcome": 1, "ask_name": 1, "ask_age": 1, "age_out": 1,
     "explore": 2, "add_more": 2,
-    "discover": 3, "edit": 3, "ask_budget": 3,
+    "discover": 3, "edit": 3,
     "results": 4, "no_data": 4,
-    "share": 5, "why_fav": 5, "sobremesa": 5,
+    "ask_budget": 5, "share": 5, "why_fav": 5, "sobremesa": 5,
 }
 BACK = {"ask_age": "ask_name", "age_out": "ask_age", "explore": "ask_age", "add_more": "discover",
-        "discover": "explore", "edit": "discover", "ask_budget": "discover",
-        "results": "ask_budget", "no_data": "ask_budget", "share": "results", "why_fav": "results",
+        "discover": "explore", "edit": "discover", "ask_budget": "results",
+        "results": "discover", "no_data": "discover", "share": "results", "why_fav": "results",
         "sobremesa": "results"}
 
 # ---------------------------------------------------------------- entrevista adaptativa
@@ -99,7 +100,7 @@ def new_state():
                     "presupuesto": None, "preocupacion_economica": False, "prefiere_corta": False,
                     "preocupaciones": []},
         "recommendations": [], "viewed": [], "priorities": None, "compare_offered": False,
-        "retries": 0, "favorito": None, "familia": None,
+        "retries": 0, "favorito": None, "familia": None, "budget_asked": False,
         # entrevista adaptativa
         "turn": 0, "asked": [], "deepened": [], "current_q": None, "descartados": [],
     }
@@ -179,10 +180,14 @@ def analyze_answer(text, question, cfg, courses_question=False):
 
 
 def discovery_payload(state):
-    """Etapas 3 y 4: «Esto descubrimos sobre ti» + «Momentos que nos ayudaron a entenderte». Sin carreras."""
+    """Acto 2: primero los momentos (la historia), después el retrato. Sin carreras ni preocupaciones:
+    los miedos se conversan en familia (acto 4), no se mezclan con «esto eres tú»."""
+    infl = disc.influences(state)
     return {"type": "discovery",
-            "data": {"nombre": state.get("name"), "descubrimientos": disc.discoveries(state),
-                     "momentos": disc.moments(state)}}
+            "data": {"nombre": state.get("name"),
+                     "descubrimientos": [d for d in disc.discoveries(state) if d["tipo"] != "preocupacion"],
+                     "momentos": disc.moments(state),
+                     "voz": infl["lectura"] if infl else None}}
 
 
 # ---------------------------------------------------------------- preocupaciones (Req 7)
@@ -389,11 +394,10 @@ def roadmap(state, ctx):
 
 
 def roadmap_text(rm):
-    lines = ["Próximos pasos:"]
+    lines = ["MIS PRÓXIMOS PASOS"]
     for label, key in (("HOY", "hoy"), ("ESTA SEMANA", "semana"), ("ESTE MES", "mes")):
         if rm[key]:
-            lines.append(f"{label}:")
-            lines += [f"  → {t}" for t in rm[key]]
+            lines.append(f"• {label}: " + " / ".join(rm[key]))
     if rm.get("tip"):
         lines.append(f"Tip: {rm['tip']}")
     return lines
@@ -415,10 +419,24 @@ def details_payload(c, carreras=None):
             "costo": costo,
             "salidas": (c.get("salidas_laborales") or [])[:5],
             "opcion_publica": c.get("opcion_publica"), "becas": c.get("becas"),
+            "vida": disc.career_life(c),
             "reality": disc.reality_check(c),
             "gps": disc.career_gps(c, carreras or []),
         },
     }
+
+
+def _budget_note(state, ctx):
+    """Tras la pregunta de presupuesto (acto 4): ¿el camino favorito entra en lo que pueden invertir?"""
+    budget = state["profile"]["presupuesto"]
+    c = favorite_career(state, ctx)
+    lo = c.get("pension_mensual_min_soles_ref") if c else None
+    if budget is None or lo is None:
+        return None
+    if lo <= budget:
+        return f"{c.get('nombre')} tiene opciones desde {_money(lo)} al mes: entra en lo que pueden invertir."
+    return (f"{c.get('nombre')} empieza en {_money(lo)} al mes, más de lo que pueden invertir. En la guía van la "
+            "opción pública, las becas y otros caminos compatibles para conversarlo.")
 
 
 def favorite_career(state, ctx):
@@ -475,7 +493,7 @@ def family_summary(state, ctx):
     descubrimientos = disc.discoveries(state)
     momentos = disc.moments(state)
     p = state["profile"]
-    lines = ["Reporte para mi familia — PathFinder",
+    lines = ["Guía para conversar en casa — PathFinder",
              f"Preparado por {nombre}. Es una guía para conversar, no un veredicto.", ""]
 
     lines.append("QUIÉN SOY")
@@ -637,7 +655,7 @@ def sobremesa_result(state, ctx, value):
 
 
 def family_options(state, prefix=None):
-    return [msg((prefix + "\n\n" if prefix else "") + "Ahora preparemos la conversación con tu familia 👨‍👩‍👧. "
+    return [msg((prefix + "\n\n" if prefix else "") + "Ahora, conversemos en casa 👨‍👩‍👧. "
                 "¿Cómo prefieres hacerlo?",
                 buttons=[btn("📱 Modo sobremesa: pásale el celular", "sobremesa"),
                          btn("📄 Guía para mi familia", "share"), btn("Volver a mis caminos", "show_results")])]
@@ -731,10 +749,10 @@ def _go_discover(state, ctx, prefix=None):
         return [msg("Todavía no te conozco lo suficiente para contarte algo que valga la pena 🙂. "
                     "Cuéntame una actividad que disfrutes, aunque te parezca pequeña:", chips=AREA_EXAMPLES)]
     out = [msg(prefix)] if prefix else []
-    out.append(msg(f"Esto descubrimos sobre ti{', ' + state['name'] if state.get('name') else ''} ✨ "
-                   "Todavía no hablamos de carreras: primero, ¿te reconoces? Toca «No soy yo» en lo que no te represente.",
+    out.append(msg(f"Esto vi en ti{', ' + state['name'] if state.get('name') else ''}. "
+                   "Antes de hablar de carreras: ¿te reconoces?",
                    payload=data,
-                   buttons=[btn("Sí, eso me representa", "confirm_profile"),
+                   buttons=[btn("Sí, ese soy yo", "confirm_profile"),
                             btn("Quiero contarte algo más", "add_more")]))
     return out
 
@@ -751,31 +769,33 @@ def ask(state, phase, ctx, prefix=None):
     out = [msg(prefix)] if prefix else []
     if phase == "welcome":
         text = cfg.get("texto_bienvenida") or (
-            "¡Hola! Soy PathFinder 🧭. Los tests vocacionales te preguntan quién eres; yo te ayudo a descubrirlo. "
-            "No es un examen ni un formulario: vamos a conversar (puedes escribir o hablar 🎙️) sobre cosas que "
-            "has vivido. Primero te contaré lo que descubrimos sobre ti y, después, caminos de estudio "
-            "compatibles contigo, con datos reales. Toma unos 10 minutos.")
-        out.append(msg(text, buttons=[btn("¡Comencemos!", "start")]))
+            "¡Hola! Soy PathFinder 🧭. No vamos a hacer un test: vamos a conversar sobre cosas que has vivido "
+            "y te contaré lo que veo en ti. Después, caminos donde eso encaja. Unos 10 minutos.")
+        out.append(msg(text, buttons=[btn("Empezar a conversar", "start")]))
     elif phase == "ask_name":
         out.append(msg("Para empezar, ¿cómo te llamas?"))
     elif phase == "ask_age":
         out.append(msg(f"¡Mucho gusto, {state['name']}! ¿Cuántos años tienes?"))
     elif phase == "edit":
-        out.append(msg("Claro. Toca «No soy yo» en lo que no te represente, o cuéntame algo más de ti.",
+        out.append(msg("Claro. Toca «No me representa» en lo que no encaje, o cuéntame algo más de ti.",
                        buttons=[btn("Contarte algo más", "add_more"), btn("Volver a lo que descubrimos", "show_discovery")]))
     elif phase == "add_more":
         out.append(msg("Cuéntame algo más de ti que creas que no vimos: algo que disfrutes, que te salga bien o "
                        "que te importe.", chips=AREA_EXAMPLES[4:]))
     elif phase == "ask_budget":
-        out.append(msg("Una última pregunta (opcional): ¿cuánto podría invertir tu familia al mes en tus estudios? "
-                       "Me sirve para mostrarte caminos realistas.",
+        out.append(msg("Antes de hablar con tu familia (opcional): ¿cuánto podrían invertir al mes en tus estudios? "
+                       "Así la guía muestra qué entra en su presupuesto.",
                        buttons=[btn("Hasta S/ 500", "budget", 500), btn("Hasta S/ 1000", "budget", 1000),
                                 btn("Hasta S/ 2000", "budget", 2000), btn("Prefiero no decir", "budget", None)]))
     elif phase == "results":
         out += run_recommendations(state, ctx)
     elif phase == "share":
-        out.append(msg("¡Listo! Este es tu reporte para compartir con tu familia. Puedes copiarlo, imprimirlo o enviarlo.",
-                       payload=family_summary(state, ctx),
+        out.append(msg("Esta es tu guía para conversar en casa. Está escrita con tus palabras: compártela, "
+                       "imprímela o léanla juntos.", payload=family_summary(state, ctx)))
+        rm = roadmap(state, ctx)
+        out.append(msg(f"Y tu siguiente paso, para que esto no se quede en ideas: **{rm['hoy'][0]}**"
+                       if rm.get("hoy") else "Y para que esto no se quede en ideas, tus próximos pasos:",
+                       payload={"type": "roadmap", "data": rm},
                        buttons=[btn("Volver a mis caminos", "show_results"), btn("Empezar de nuevo", "restart")]))
     return out
 
@@ -811,25 +831,14 @@ def run_recommendations(state, ctx):
     state["recommendations"] = [{"id": r["id"], "nombre": r["nombre"], "compatibilidad": r["compatibilidad"],
                                  "score": r["score"], "tipo": r["tipo"], "duracion_anios": r["duracion_anios"],
                                  "pension_min": r["pension_min"], "pension_max": r["pension_max"]} for r in recs]
-    intro = "Estos son caminos compatibles contigo. No son una decisión: son opciones para explorar."
+    intro = "Caminos donde lo que eres encaja. No son una decisión: son opciones para explorar."
     if result["filtro_presupuesto"] is not None or result["filtro_economico"]:
-        intro += " Prioricé las que se ajustan a tu presupuesto."
-    out = [msg(intro, payload={"type": "recommendations", "data": recs})]
+        intro += " Primero van los que se ajustan a tu presupuesto."
     if result["fuera_de_presupuesto"]:
-        out.append(msg("Nota: algunas opciones superan el presupuesto indicado; las incluyo porque son compatibles "
-                       "contigo. Revisa si tienen opción pública o becas."))
-    out.append(msg("Cada camino explica **por qué** es compatible contigo, con tus propias palabras. Toca «Ver más» "
-                   "para requisitos, costos, un *reality check* y distintas rutas para llegar; o ⭐ en el que más te "
-                   "entusiasme para preparar la conversación con tu familia.",
-                   buttons=[btn("Comparar opciones", "compare"),
-                            btn("👨‍👩‍👧 Compartir con mi familia", "family_prep")]))
-    infl = disc.influences(state)
-    if infl:
-        out.append(msg("Y algo para pensar, sin juzgar: ¿de quién es la voz que más aparece en tu decisión?",
-                       payload={"type": "influences", "data": infl}))
-    out.append(msg("Y para que esto no se quede en ideas, aquí van tus próximos pasos 🚀",
-                   payload={"type": "roadmap", "data": roadmap(state, ctx)}))
-    return out
+        intro += " Alguno lo supera: revisa si tiene opción pública o becas."
+    return [msg(intro, payload={"type": "recommendations", "data": recs},
+                buttons=[btn("Comparar caminos", "compare"),
+                         btn("👨‍👩‍👧 Conversar en casa", "family_prep")])]
 
 
 # ---------------------------------------------------------------- manejo de turnos
@@ -901,12 +910,16 @@ def _handle_action(state, action, value, ctx):
             recompute_profile(state)
         return _go_discover(state, ctx, prefix="Gracias por decírmelo. Lo quité: tú te conoces mejor que nadie.")
     if action == "confirm_profile":
-        return ask(state, "ask_budget", ctx, prefix="¡Qué bueno que te reconozcas! 💪 Ahora sí, hablemos de caminos.")
+        return ask(state, "results", ctx, prefix="¡Qué bueno que te reconozcas! Ahora sí, veamos caminos donde "
+                                                 "eso encaja.")
     if action in ("edit_profile", "add_more", "redo"):
         return ask(state, "add_more", ctx)
     if action == "budget":
         state["profile"]["presupuesto"] = to_number(value) if value is not None else None
-        return [msg("Buscando caminos compatibles contigo… 🔎")] + ask(state, "results", ctx)
+        state["budget_asked"] = True
+        if not state["recommendations"]:
+            return ask(state, "results", ctx)
+        return ask(state, "share", ctx, prefix=_budget_note(state, ctx))
     if action in ("show_results", "recalc"):
         prefix = "Recalculé tus caminos con lo que me contaste." if action == "recalc" else None
         return ask(state, "results", ctx, prefix=prefix)
@@ -914,8 +927,7 @@ def _handle_action(state, action, value, ctx):
         return _details(state, value, ctx)
     if action == "compare":
         state["phase"] = "results"
-        return [msg("Aquí puedes comparar tus opciones lado a lado. Usa «Mis prioridades» para decirme qué te "
-                    "importa más y te mostraré cuál se ajusta mejor a eso.",
+        return [msg("Esto ganas y esto sacrificas con cada camino. ¿Qué te pesa más al decidir?",
                     payload={"type": "comparison", "data": _comparison_data(state, ctx)})]
     if action == "priorities":
         state["priorities"] = value or {}
@@ -928,8 +940,13 @@ def _handle_action(state, action, value, ctx):
                     f"**{fit['mejor']['nombre']}**. Es un dato para pensar, no una decisión: puedes mover tus "
                     "prioridades cuando quieras.",
                     payload={"type": "comparison", "data": data},
-                    buttons=[btn("Compartir con mi familia", "share")])]
+                    buttons=[btn(f"⭐ Me quedo con {fit['mejor']['nombre']}", "favorite", fit["mejor"]["id"]),
+                             btn("👨‍👩‍👧 Conversar en casa", "family_prep")])]
     if action == "share":
+        # la pregunta de dinero vive en el acto familiar (no corta el momento de «¿te reconoces?»)
+        if not state.get("budget_asked") and not state.get("familia") and state["profile"]["presupuesto"] is None \
+                and state["recommendations"]:
+            return ask(state, "ask_budget", ctx)
         return ask(state, "share", ctx)
     if action == "favorite":
         c = _career(ctx, value)
@@ -984,9 +1001,10 @@ def _details(state, cid, ctx):
     if cid not in state["viewed"]:
         state["viewed"].append(cid)
     payload = details_payload(c, ctx["carreras"])
-    out = [msg(f"Esto es lo que necesitas saber sobre {c.get('nombre')}:", payload=payload)]
-    preguntas = payload["data"]["reality"]["preguntas"]
-    out.append(msg("Antes de elegir, pregúntate: " + preguntas[(len(state["viewed"]) - 1) % len(preguntas)]))
+    fav = state.get("favorito") and state["favorito"]["id"] == cid
+    out = [msg(f"Así sería tu vida en {c.get('nombre')}:", payload=payload,
+               buttons=[btn("Volver a mis caminos", "show_results")] if fav else
+               [btn("⭐ Este me entusiasma", "favorite", cid), btn("Volver a mis caminos", "show_results")])]
     if len(state["viewed"]) >= 2 and not state["compare_offered"]:
         state["compare_offered"] = True
         out.append(msg("Ya revisaste más de un camino. ¿Quieres compararlos lado a lado?",
@@ -1038,7 +1056,7 @@ def _handle_text(state, text, ctx, had_concern=False):
         ans = analyze_answer(text, "comentario", cfg)
         used_ai = ans.pop("_ia", False)
         if not any(ans[k] for k in ("areas", "keywords", "fortalezas", "valores", "aprendizaje")) and not had_concern:
-            return [msg("¿Te reconoces en lo que descubrimos? Puedes tocar «Sí, eso me representa», marcar «No soy yo» "
+            return [msg("¿Te reconoces en lo que vi? Puedes tocar «Sí, ese soy yo», marcar «No me representa» "
                         "en lo que no encaje o contarme algo más de ti.")]
         state["answers"][f"extra{len(state['answers'])}"] = ans
         recompute_profile(state)
