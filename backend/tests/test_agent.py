@@ -301,3 +301,24 @@ def test_public_option_without_pension_is_explained(carreras):
     c = next(c for c in carreras if c.get("pension_mensual_min_soles_ref") == 0)
     d = details_payload(c, carreras)["data"]
     assert d["pension_min"] == 0 and "otros gastos" in d["costo"]["explicacion"]
+
+
+def test_shows_the_products_number_of_options_even_if_gemini_proposes_more(gemini, ctx):
+    gemini.behaviors[PRIMARY] = turno()
+    r = talk(to_explore(ctx)["state"], ctx, message="me gusta dibujar y crear cosas en la computadora")
+    ids = [c["id"] for c in ctx["carreras"][:5]]
+    gemini.behaviors[PRIMARY] = turno("Mira estas opciones:", caminos=[
+        Camino(id=i, afinidad="media", porque="Dijiste que te gusta crear cosas en la computadora.") for i in ids])
+    r = talk(r["state"], ctx, action="confirm_profile")
+    assert [x["id"] for x in _recs_of(r)] == ids[:3] and len(r["state"]["recommendations"]) == 3
+
+
+def test_ambiguous_labels_are_gone_from_the_app():
+    """«Ya muéstrame lo que descubriste» y «Cómo sería mi vida aquí» no deben volver a aparecer."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    files = [*root.joinpath("backend").glob("**/*.py"), *root.joinpath("frontend", "src").glob("**/*.ts")]
+    banned = re.compile(r"mu[eé]strame lo que descubriste|c[oó]mo ser[ií]a (mi|tu) vida", re.IGNORECASE)
+    hits = [str(f.relative_to(root)) for f in files
+            if ".venv" not in f.parts and "tests" not in f.parts and banned.search(f.read_text(encoding="utf-8"))]
+    assert hits == []

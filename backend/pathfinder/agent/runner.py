@@ -143,10 +143,13 @@ def _recommend(state, ctx, mensaje, caminos):
         if result["status"] != "ok":
             return None  # sin datos o sin señales: que el agente siga conversando
         recs = result["recommendations"]
-    # Req 4.1: al menos 3 caminos; se completan con los del motor
+    # el producto muestra N opciones (por defecto 3, configurable en /admin): se completan con las del motor
+    # y, si Gemini propuso más, se muestran solo las primeras (él las ordena de mejor a peor)
+    n = max(1, int(cfg.get("num_recomendaciones") or 3))
+    recs = recs[:n]
     chosen = {r["id"] for r in recs}
     for r in result.get("recommendations", []):
-        if len(recs) >= 3:
+        if len(recs) >= n:
             break
         if r["id"] not in chosen:
             recs.append(r)

@@ -11,10 +11,11 @@ import { areaIcon, levelOf, pension, years } from '../core/format';
   selector: 'cr-rec-cards',
   template: `
     <section class="w-full" aria-label="Opciones de estudio recomendadas">
-      <div class="mb-2 rounded-xl bg-brand-50 px-3 py-2 text-sm dark:bg-gray-800">
-        <p><strong>{{ recs().length }} opciones para explorar</strong>, ordenadas según lo que me contaste.</p>
-        <p class="mt-0.5 muted">Las «coincidencias» muestran cuánto se relaciona cada opción con lo que contaste. Son una orientación, no una medición exacta: la decisión es tuya.</p>
-      </div>
+      <header class="mb-2 rounded-xl bg-brand-50 px-3 py-2 dark:bg-gray-800">
+        <h2 class="text-base font-bold">Opciones para explorar</h2>
+        <p class="mt-0.5 text-sm">Son {{ recs().length }} posibilidades según lo que me contaste, no una elección definitiva: la decisión es tuya.</p>
+        <p class="mt-0.5 text-sm muted">Las «coincidencias» indican cuánto se relaciona cada opción con lo que contaste. Es una interpretación de PathFinder, no un diagnóstico.</p>
+      </header>
 
       <ol class="grid gap-3">
         @for (r of recs(); track r.id; let i = $index) {

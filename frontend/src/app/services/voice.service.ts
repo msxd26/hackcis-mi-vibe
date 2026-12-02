@@ -1,77 +1,74 @@
-import { Injectable, NgZone, inject, signal } from '@angular/core';
-
-/** Subconjunto de la Web Speech API que usamos (no viene tipado en lib.dom de todos los navegadores). */
-interface Recognition {
-  lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number;
-  start(): void; stop(): void;
-  onresult: ((e: any) => void) | null;
-  onerror: ((e: any) => void) | null;
-  onend: (() => void) | null;
-}
+import { Injectable, NgZone, computed, inject, signal } from '@angular/core';
+import { RecognitionLike, VoiceErrorKind, VoiceSession, VoiceStatus } from './voice-session';
 
 /**
- * Conversación por voz (gratuita, en el navegador): el estudiante habla y el texto se envía al terminar.
- * Si habló por voz, las respuestas se leen en voz alta (se puede apagar). El audio nunca sale del navegador
- * hacia nuestro servidor: solo se envía el texto reconocido.
+ * Conversación por voz (gratuita, en el navegador). El estudiante decide cuándo terminó: las pausas no cortan
+ * la grabación y el texto queda para revisar antes de enviarlo (ver `VoiceSession`). Si habló por voz, las
+ * respuestas se leen en voz alta (se puede apagar). El audio nunca sale del navegador hacia nuestro servidor:
+ * solo se envía el texto que la persona confirma.
  */
 @Injectable({ providedIn: 'root' })
 export class VoiceService {
   private zone = inject(NgZone);
-  private readonly Ctor: (new () => Recognition) | null = typeof window === 'undefined' ? null
+  private readonly Ctor: (new () => RecognitionLike) | null = typeof window === 'undefined' ? null
     : ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition || null);
   readonly canListen = !!this.Ctor;
   readonly canSpeak = typeof window !== 'undefined' && 'speechSynthesis' in window;
-  readonly listening = signal(false);
-  /** Lo que se va reconociendo mientras el estudiante habla. */
-  readonly interim = signal('');
-  readonly error = signal<string | null>(null);
-  /** Leer en voz alta las respuestas (se activa al hablar por voz). */
-  readonly speakReplies = signal(false);
-  private rec: Recognition | null = null;
 
-  listen(onFinal: (text: string) => void): void {
-    if (!this.Ctor || this.listening()) return;
+  readonly status = signal<VoiceStatus>('idle');
+  /** Lo que se va transcribiendo mientras el estudiante habla (provisional). */
+  readonly transcript = signal('');
+  readonly error = signal<string | null>(null);
+  readonly errorKind = signal<VoiceErrorKind | null>(null);
+  readonly notice = signal<string | null>(null);
+  /** Segundos grabados (para el contador visible) y límite técnico. */
+  readonly elapsed = signal(0);
+  readonly listening = computed(() => this.status() === 'listening');
+  readonly active = computed(() => this.status() === 'listening' || this.status() === 'processing');
+  /** Leer en voz alta las respuestas (se activa al enviar una respuesta dictada). */
+  readonly speakReplies = signal(false);
+
+  private readonly session = new VoiceSession({
+    create: () => new this.Ctor!(),
+    onChange: () => this.zone.run(() => this.sync()),
+  });
+  readonly maxSeconds = this.session.maxSeconds;
+  readonly maxChars = this.session.maxChars;
+  private tick: ReturnType<typeof setInterval> | null = null;
+
+  /** Empieza a grabar (o sigue después de una revisión). */
+  start(): void {
+    if (!this.Ctor) return;
     this.stopSpeaking();
-    const rec = new this.Ctor();
-    rec.lang = 'es-PE';
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.maxAlternatives = 1;
-    let finalText = '';
-    rec.onresult = (e) => this.zone.run(() => {
-      let partial = '';
-      for (let i = e.resultIndex; i < e.results.length; i++) {
-        const r = e.results[i];
-        if (r.isFinal) finalText += r[0].transcript + ' ';
-        else partial += r[0].transcript;
-      }
-      this.interim.set((finalText + partial).trim());
-    });
-    rec.onerror = (e) => this.zone.run(() => {
-      const code = e?.error;
-      this.error.set(code === 'not-allowed' || code === 'service-not-allowed'
-        ? 'Necesito permiso para usar el micrófono. También puedes escribir.'
-        : code === 'no-speech' ? 'No te escuché bien, ¿intentamos de nuevo?'
-          : 'No pude usar el micrófono. Puedes escribir tu respuesta.');
-    });
-    rec.onend = () => this.zone.run(() => {
-      this.listening.set(false);
-      this.rec = null;
-      const text = finalText.trim();
-      this.interim.set('');
-      if (text) {
-        this.speakReplies.set(true);
-        onFinal(text);
-      }
-    });
-    this.error.set(null);
-    this.interim.set('');
-    this.rec = rec;
-    this.listening.set(true);
-    try { rec.start(); } catch { this.listening.set(false); this.rec = null; }
+    this.session.start();
   }
 
-  stop(): void { this.rec?.stop(); }
+  /** «Terminé»: deja de grabar y pasa el texto a revisión. */
+  finish(): void { this.session.finish(); }
+
+  /** «Cancelar»: descarta lo grabado; la conversación queda igual. */
+  cancel(): void { this.session.cancel(); }
+
+  /** Toma el texto listo para revisar (una sola vez). */
+  take(): string | null { return this.session.take(); }
+
+  dismiss(): void { this.session.dismiss(); }
+
+  private sync(): void {
+    const s = this.session;
+    this.status.set(s.status);
+    this.transcript.set(s.transcript);
+    this.error.set(s.error);
+    this.errorKind.set(s.errorKind);
+    this.notice.set(s.notice);
+    if (s.status === 'listening' && !this.tick) {
+      this.elapsed.set(0);
+      this.tick = setInterval(() => this.elapsed.set(Math.floor((Date.now() - s.startedAt) / 1000)), 1000);
+    } else if (s.status !== 'listening' && this.tick) {
+      clearInterval(this.tick);
+      this.tick = null;
+    }
+  }
 
   speak(text: string): void {
     if (!this.canSpeak || !this.speakReplies() || !text.trim()) return;
