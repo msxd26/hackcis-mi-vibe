@@ -93,7 +93,8 @@ export class ComparisonComponent {
     { label: 'Pensión al mes', fn: (c) => (c.pension_min !== undefined ? pension(c.pension_min, c.pension_max) : c.costo) },
     { label: 'Opción pública', fn: (c) => (c.opcion_publica === 'Sí' || c.opcion_publica === 'No' ? c.opcion_publica : 'Dato no disponible') },
     { label: 'Examen de admisión', fn: (c) => c.examen_admision || 'Dato no disponible' },
-    { label: 'Coincidencias', fn: (c) => levelOf(c.compatibilidad).label },
+    // M3: etiqueta cualitativa completa (evita que parezca un puntaje exacto)
+    { label: 'Qué tan cercana', fn: (c) => levelOf(c.compatibilidad).icon + ' ' + levelOf(c.compatibilidad).label },
   ];
 
   /** Mínimo, máximo y si hay diferencias reales (ignorando datos faltantes). */

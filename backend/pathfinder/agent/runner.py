@@ -183,6 +183,7 @@ def _conversation_message(state, turno, mensaje):
         buttons = [btn("Sí, me reconozco: ver opciones de estudio", "confirm_profile"),
                    btn("Volver al resumen de mi perfil", "show_discovery")]
     elif state["phase"] in ("results", "no_data") and state.get("recommendations"):
+        # F3: solo «Volver a mis opciones»; ← Atrás del encabezado ya cubre volver al perfil
         buttons = [btn("Volver a mis opciones", "back_to_options")]
     chips = [c.strip() for c in turno.chips if 0 < len(c.strip()) <= 40][:4] or None
     return msg(mensaje, buttons=buttons, chips=chips)

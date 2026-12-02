@@ -189,8 +189,19 @@ def candidates(state, last=None):
     if last and len(state.get("deepened") or []) < 2:
         for a in last.get("areas", []):
             if a in DEEPEN and a not in state["deepened"]:
-                word = (last.get("palabras") or [area_label(a).lower()])[0]
-                out.append({"id": f"deepen:{a}", "text": f"Me contaste de «{word}». {DEEPEN[a]}",
+                # M2: referenciar el historial acumulado de palabras, no solo la última respuesta
+                # Toma hasta 2 palabras del perfil total para personalizar la pregunta
+                profile_words = (state["profile"].get("palabras") or [])
+                last_words = last.get("palabras") or []
+                all_words = list(dict.fromkeys(last_words + [w for w in profile_words if w not in last_words]))
+                word = all_words[0] if all_words else area_label(a).lower()
+                # Si hay más de una palabra del historial relevante, mencionamos las dos primeras
+                if len(all_words) >= 2:
+                    extra = f" y «{all_words[1]}»" if all_words[1] != word else ""
+                    prefix = f"Me contaste de «{word}»{extra}."
+                else:
+                    prefix = f"Me contaste de «{word}»."
+                out.append({"id": f"deepen:{a}", "text": f"{prefix} {DEEPEN[a]}",
                             "motivo": f"profundizar en {area_label(a).lower()} a partir de lo que contó"})
                 break
     cov = _covered(state)
@@ -299,10 +310,18 @@ def ask(state, phase, ctx, prefix=None):
         out.append(msg("Esta es tu guía para conversar en casa. Está escrita con tus palabras: compártela, "
                        "imprímela o léanla juntos.", payload=family_summary(state, ctx)))
         rm = roadmap(state, ctx)
-        out.append(msg(f"Y tu siguiente paso, para que esto no se quede en ideas: **{rm['hoy'][0]}**"
-                       if rm.get("hoy") else "Y para que esto no se quede en ideas, tus próximos pasos:",
-                       payload={"type": "roadmap", "data": rm},
-                       buttons=[btn("Volver a mis opciones", "back_to_options"), btn("Empezar de nuevo", "restart")]))
+        # C1: mensaje de cierre inequívoco — el roadmap queda como contexto visual;
+        # «Empezar de nuevo» se relega al tercer nivel jerárquico dentro de cr-closing-card.
+        out.append(msg(f"Y para que esto no se quede en ideas:" if not rm.get("hoy") else None,
+                       payload={"type": "roadmap", "data": rm}) if rm.get("semana") or rm.get("hoy") else None)
+        pasos = (rm.get("hoy") or [])[:1] + (rm.get("semana") or [])[:1]
+        nombre = state.get("name") or "estudiante"
+        fav = (state.get("favorito") or {}).get("nombre")
+        resumen = (f"Exploraste tus opciones y preparaste una guía para conversar con tu familia"
+                   f"{' sobre ' + fav if fav else ''}.")
+        out.append(msg(None, payload={"type": "closing_card",
+                                      "data": {"resumen": resumen, "pasos": pasos}}))
+        out = [m for m in out if m is not None]
     return out
 
 
@@ -346,6 +365,8 @@ def present_recommendations(state, ctx, recs, intro, porque=None):
                                  "score": r["score"], "tipo": r["tipo"], "duracion_anios": r["duracion_anios"],
                                  "pension_min": r["pension_min"], "pension_max": r["pension_max"],
                                  "porque": r["porque"], "porque_ia": bool(r.get("porque_ia"))} for r in recs]
+    # F2: el mensaje de familia se elimina de aquí; solo aparece al llegar al paso 5 o por acción explícita.
+    # El botón de familia sigue disponible vía OPTIONS_BUTTONS o por el handler 'family_prep'.
     return [msg(intro, payload={"type": "recommendations", "data": recs}, buttons=OPTIONS_BUTTONS)]
 
 
@@ -373,9 +394,11 @@ def show_saved_options(state, ctx, prefix="Estas son tus opciones de estudio."):
 PRIORITY_TEXT = {"costo": "pagar menos", "duracion": "terminar rápido",
                  "compatibilidad": "hacer lo que más te gusta"}
 FINISH_BUTTON = btn("Ver el resumen de mi perfil", "finish_explore")
+# F2+F3: acción principal: comparar. El paso familiar se ofrece al final, con menor jerarquía.
 OPTIONS_BUTTONS = [btn("Comparar estas opciones", "compare"),
-                   btn("Volver al resumen de mi perfil", "show_discovery"),
-                   btn("👨‍👩‍👧 Preparar la conversación en casa", "family_prep")]
+                   btn("Conversar en familia sobre esto →", "family_prep")]
+# F5: botón de familia disponible para usarlo desde el paso 5 o desde el handler de ask_budget
+FAMILY_INTRO = btn("👨‍👩‍👧 Conversar con mi familia sobre esto", "family_prep")
 
 
 STAGE_BUTTONS = [btn("📚 Sigo en el colegio", "stage", "escolar"), btn("🎓 Ya terminé el colegio", "stage", "egresado")]
@@ -536,8 +559,10 @@ def _handle_action(state, action, value, ctx):
             return [msg("No encontré esa opción en el catálogo.")]
         state["favorito"] = {"id": c["id"], "nombre": c.get("nombre"), "frase": None}
         state["phase"] = "why_fav"
-        return [msg(f"⭐ ¡Buena elección! En una frase: ¿por qué **{c.get('nombre')}** te importa? "
-                    "Es lo que más ayuda a que tu familia te entienda.",
+        # M5: aclarar que marcar favorita no implica decidir, solo ayuda a preparar la conversación familiar
+        return [msg(f"⭐ Marcaste **{c.get('nombre')}** como favorita. "
+                    "Eso no significa que la elegiste: es para que la guía familiar tenga un punto de partida. "
+                    "En una frase: ¿por qué te importa?",
                     buttons=[btn("Prefiero no escribirlo", "fav_skip")])]
     if action == "fav_skip":
         state["phase"] = "share"
@@ -591,8 +616,21 @@ def _handle_text(state, text, ctx, had_concern=False):
     cfg = ctx["cfg"]
 
     if phase == "welcome":
-        # si ya se presentó («Hola, soy Rodrigo») no se le vuelve a preguntar; si no lo dijo claro, se pregunta
+        # M1: captura natural nombre+edad en un solo mensaje («Hola, soy Ana de 16, estoy en 5to»)
         name = parse_name(text, allow_bare=False)
+        age_match = re.search(r"\b(\d{1,2})\s*(?:años?|anos?|a[ñn]os?)\b", text, re.IGNORECASE) if name else None
+        if name and age_match:
+            state["name"] = name
+            age = int(age_match.group(1))
+            state["age"] = age
+            lo, hi = int(ctx["cfg"].get("edad_min") or 15), int(ctx["cfg"].get("edad_max") or 17)
+            if age < lo or age > hi:
+                state["phase"] = "age_out"
+                return [msg(f"¡Mucho gusto, {name}! PathFinder está diseñado para estudiantes de {lo} a {hi} años, "
+                            "pero igual puedo darte orientación general.",
+                            buttons=[btn("Continuar de todos modos", "age_continue"),
+                                     btn("Ver consejos generales", "general_tips")])]
+            return ask(state, "ask_stage", ctx, prefix=f"¡Mucho gusto, {name}!")
         if name:
             state["name"] = name
             return ask(state, "ask_age", ctx)
@@ -610,6 +648,19 @@ def _handle_text(state, text, ctx, had_concern=False):
             return [msg("No estoy seguro de haber entendido tu nombre 🙂. ¿Cómo te llamo? Escribe solo tu nombre, "
                         "por ejemplo: Rodrigo o Ana María.")]
         state["name"] = name
+        # M1: si el estudiante también incluyó la edad («soy Ana de 16 años»), la captamos aquí y saltamos a etapa
+        age_match = re.search(r"\b(\d{1,2})\s*(?:años?|anos?|a[ñn]os?)\b", text, re.IGNORECASE)
+        if age_match:
+            age = int(age_match.group(1))
+            lo, hi = int(cfg.get("edad_min") or 15), int(cfg.get("edad_max") or 17)
+            state["age"] = age
+            if age < lo or age > hi:
+                state["phase"] = "age_out"
+                return [msg(f"¡Mucho gusto, {name}! PathFinder está diseñado para estudiantes de {lo} a {hi} años, "
+                            "pero igual puedo darte orientación general.",
+                            buttons=[btn("Continuar de todos modos", "age_continue"),
+                                     btn("Ver consejos generales", "general_tips")])]
+            return ask(state, "ask_stage", ctx, prefix=f"¡Mucho gusto, {name}!")
         return ask(state, "ask_age", ctx)
 
     if phase in ("ask_age", "age_out"):

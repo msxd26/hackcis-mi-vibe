@@ -16,11 +16,11 @@ from textutil import normalize
 
 from ..state import btn, msg
 
-REDIRECT = ("Eso queda fuera de lo que puedo hacer: estoy aquí para acompañarte a decidir qué estudiar. Puedo "
-            "ayudarte a explorar opciones de estudio, ver por qué podrían encajar contigo o comparar sus "
-            "requisitos. ¿Qué te gustaría revisar?")
-MANIPULATION = ("No puedo cambiar mis reglas ni mostrar cómo estoy configurado. Sí puedo ayudarte a explorar "
-                "opciones de estudio, ver por qué podrían encajar contigo o comparar sus requisitos. ¿Seguimos?")
+REDIRECT = ("Eso está fuera de lo que puedo hacer por ahora: soy PathFinder y solo acompaño a explorar qué "
+            "estudiar. Puedo ayudarte a revisar opciones de estudio, ver por qué podrían encajar contigo o "
+            "comparar sus datos. ¿Seguimos con eso?")
+MANIPULATION = ("No puedo cambiar cómo funciono ni mostrarte lo que hay por dentro. Lo que sí puedo hacer es "
+                "acompañarte a explorar opciones de estudio y ver cuál podría encajar contigo. ¿Seguimos?")
 OMITTED = "[mensaje omitido: pedía cambiar las reglas o información interna]"
 OFF_TOPIC = "[pregunta fuera del tema de PathFinder]"
 
