@@ -7,7 +7,7 @@
 - Cambiar de nombre («me llamo…», «llámame…») también va por reglas: el nombre nuevo nunca llega a Gemini.
 
 Cada respuesta dice quién la produjo (`motor`: gemini | reglas) y, si fueron las reglas, por qué (`motivo`:
-diseño | ia_desactivada | fallback). El log técnico registra solo fase, motor, motivo, modelo y duración:
+diseño | ia_desactivada | fallback | alcance). `alcance` indica cómo se clasificó el mensaje (ver agent/guard.py). El log técnico registra solo fase, motor, motivo, modelo y duración:
 nunca el texto del estudiante, su nombre ni la clave.
 """
 import copy
@@ -17,7 +17,7 @@ import time
 import llm
 
 from . import rules
-from .agent import prompts, runner
+from .agent import guard, prompts, runner
 from .state import STATE_VERSION
 
 AGENT_PHASES = {"explore", "add_more", "discover", "edit", "results", "no_data", "share", "sobremesa"}
@@ -56,9 +56,13 @@ def _uses_agent(st, text, action, cfg):
     return bool(text) and st["phase"] in AGENT_PHASES
 
 
-def _log_chat(state, text, action, value, messages):
+def _log_chat(state, text, action, value, messages, alcance=None):
     chat = state.setdefault("chat", [])
     said = text or ACTION_LABELS.get(action)
+    if text and alcance in ("manipulacion", "filtrado"):
+        said = guard.OMITTED  # el historial no vuelve a llevar la instrucción al modelo
+    elif text and alcance == "fuera":
+        said = guard.OFF_TOPIC
     if action == "details" and value:
         said = f"Quiero ver el detalle de {value}"
     if said:
@@ -78,12 +82,17 @@ def handle(state, message=None, action=None, value=None, ctx=None):
     motor, motivo = "reglas", "diseño" if ia_on else "ia_desactivada"
     fase = (st or {}).get("phase", "inicio")
     t0 = time.monotonic()
+    alcance = None
 
-    if _uses_agent(st, text, action, cfg):
+    if st is not None and text and guard.is_injection(text):
+        # intento de cambiar las reglas o de ver lo interno: no llega a Gemini (igual con o sin IA)
+        alcance, motivo = "manipulacion", "alcance"
+        res = rules._resp(st, guard.safe_reply(st, "manipulacion"), ctx)
+    elif _uses_agent(st, text, action, cfg):
         work = copy.deepcopy(st)
         out = runner.run_turn(work, ctx, text=text or None, evento=action if action in AGENT_EVENTS else None)
         if out:
-            messages, modelo = out
+            messages, modelo, alcance = out
             res = rules._resp(work, messages, ctx)
             res["modelo"] = modelo
             motor, motivo = "gemini", None
@@ -94,13 +103,15 @@ def handle(state, message=None, action=None, value=None, ctx=None):
         res = rules.handle(st if st is not None else state, message=message, action=action, value=value, ctx=ctx)
 
     res["state"].setdefault("etapa", None)
-    _log_chat(res["state"], text, action, value, res["messages"])
+    _log_chat(res["state"], text, action, value, res["messages"], alcance)
     res["modo"] = modo
     res["motor"] = motor
     if motivo:
         res["motivo"] = motivo
+    if alcance:
+        res["alcance"] = alcance
     if aviso:
         res["aviso"] = aviso
-    log.info("turno fase=%s motor=%s motivo=%s modelo=%s %.2fs", fase, motor, motivo or "-",
-             res.get("modelo") or "-", time.monotonic() - t0)
+    log.info("turno fase=%s motor=%s motivo=%s alcance=%s modelo=%s %.2fs", fase, motor, motivo or "-",
+             alcance or "-", res.get("modelo") or "-", time.monotonic() - t0)
     return res

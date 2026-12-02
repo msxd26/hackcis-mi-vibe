@@ -118,7 +118,9 @@ export interface ChatResponse {
   modelo?: string;
   /** Quién produjo ESTE turno y, si fueron las reglas, por qué (diagnóstico; sin datos personales). */
   motor?: 'gemini' | 'reglas';
-  motivo?: 'diseño' | 'ia_desactivada' | 'fallback';
+  motivo?: 'diseño' | 'ia_desactivada' | 'fallback' | 'alcance';
+  /** Cómo se clasificó el mensaje del estudiante (límite de alcance; ver backend/pathfinder/agent/guard.py). */
+  alcance?: 'dentro' | 'ambiguo' | 'fuera' | 'manipulacion' | 'filtrado';
   /** «Lo que voy descubriendo de ti»: señales reales durante la conversación (nunca carreras). */
   senales: string[] | null;
 }
