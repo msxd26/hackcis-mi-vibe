@@ -12,7 +12,7 @@ from textutil import normalize
 from .. import rules
 from ..payloads import _career, discovery_payload
 from ..state import btn, msg, recompute_profile
-from . import model, prompts
+from . import guard, model, prompts
 from .schemas import Turno
 
 MAX_MESSAGE = 1200
@@ -20,17 +20,31 @@ MAX_CAMINOS = 5
 
 
 def run_turn(state, ctx, text=None, evento=None):
-    """Muta `state` y devuelve (mensajes, modelo) o None si Gemini no respondió algo utilizable."""
+    """Muta `state` y devuelve (mensajes, modelo, alcance) o None si Gemini no respondió algo utilizable.
+
+    `alcance` es la clasificación final del turno (dentro | ambiguo | fuera | manipulacion | filtrado). Si el
+    turno queda fuera de alcance o la respuesta filtra algo interno, el texto de Gemini NO se muestra: se
+    devuelve una redirección determinista (sin la marca `ia`) y no se guarda nada del mensaje en el perfil.
+    """
     messages = prompts.build_messages(state, ctx, text=text, evento=evento)
     uso = f"evento {evento}" if evento else "conversar"
     turno, modelo = model.invoke(ctx["cfg"], messages, schema=Turno, uso=uso)
     if turno is None or not (turno.mensaje or "").strip():
         return None
-    if text:
+    alcance = turno.alcance if text else "dentro"  # los eventos de la app no traen texto del estudiante
+    secrets = [ctx["cfg"].get("gemini_api_key") or ""]
+    produced = [turno.mensaje, *(c.porque for c in turno.caminos), *turno.chips]
+    if any(guard.leaks(t, prompts.SYSTEM, secrets) for t in produced):
+        alcance = "filtrado"
+    if alcance in ("fuera", "manipulacion", "filtrado"):
+        return guard.safe_reply(state, "manipulacion" if alcance != "fuera" else "fuera"), modelo, alcance
+    if alcance == "ambiguo":  # se pide una aclaración: ni acciones ni señales con un mensaje que no se entiende
+        turno = turno.model_copy(update={"accion": "conversar", "caminos": []})
+    elif text:
         apply_signals(state, text, turno.senales, ctx)
     accion = prompts.EVENTOS[evento][1] if evento else turno.accion
     out = execute(state, ctx, turno, accion)
-    return out, modelo
+    return out, modelo, alcance
 
 
 # ---------------------------------------------------------------- interpretar
