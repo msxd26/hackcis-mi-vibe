@@ -92,13 +92,22 @@ export type Payload =
 
 export interface BotMessage {
   text?: string; buttons?: ChatButton[]; chips?: string[]; payload?: Payload;
-  ia?: boolean; ia_analisis?: boolean; ia_pregunta?: boolean;
+  /** Texto redactado por el agente Gemini (la etiqueta solo se muestra en modo demo). */
+  ia?: boolean;
 }
 
 export interface Progress { step: number; total: number; label: string; steps: string[]; }
 
+/** Quién respondió el turno: el agente Gemini o el modo básico por reglas (respaldo). */
+export type Modo = 'ia' | 'reglas';
+
 export interface ChatResponse {
   state: unknown; messages: BotMessage[]; progress: Progress;
+  modo?: Modo;
+  /** Presente cuando Gemini falló y el turno se respondió en modo básico. */
+  aviso?: string;
+  /** Modelo de Gemini que respondió (principal o respaldo). */
+  modelo?: string;
   /** «Lo que voy descubriendo de ti»: señales reales durante la conversación (nunca carreras). */
   senales: string[] | null;
 }
@@ -123,7 +132,10 @@ export interface Schema { carreras: FieldDef[]; perfiles: FieldDef[]; config: Fi
 export type Kind = 'carreras' | 'perfiles';
 export type Row = Record<string, unknown> & { id?: string; nombre?: string; _faltantes: string[]; _errores: string[]; extra?: unknown };
 
-export interface LlmStatus { ok: boolean | null; cuando: string | null; modelo: string | null; uso: string | null; detalle: string | null; }
+export interface LlmStatus {
+  ok: boolean | null; cuando: string | null; modelo: string | null; uso: string | null; detalle: string | null;
+  segundos?: number | null;
+}
 export interface KindStatus {
   total: number; faltantes_por_campo: Record<string, number>; filas_con_errores: { id?: string; errores: string[] }[];
 }

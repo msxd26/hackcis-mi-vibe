@@ -1,22 +1,53 @@
 # mi-vibe 🧭
 
-Monorepo de **PathFinder**: una experiencia de descubrimiento personal guiada por IA para estudiantes de
-4.° y 5.° de secundaria (15-17 años) en Perú. La orientación vocacional ocurre después.
+Monorepo de **PathFinder**: un acompañante guiado por IA (Gemini) para que jóvenes peruanos de 15 a 20 años,
+escolares de 4.° y 5.° de secundaria o recién egresados del colegio, encuentren un punto de partida sobre qué
+estudiar.
 
 > **Los tests vocacionales te preguntan quién eres. PathFinder te ayuda a descubrirlo.**
 
 La experiencia es un viaje en 4 actos: **1. Me escucha** (conversa por voz o texto, sin cuestionario fijo),
 **2. Me descubro** (los momentos que lo revelaron y «así te veo»), **3. Exploro** (caminos con «Porque tú…»,
 cómo sería su vida, lo que le va a pedir y cómo llegar) y **4. Converso en casa** (Modo sobremesa, guía
-familiar y próximos pasos). La IA (Gemini, opcional) escucha, interpreta, elige la
-siguiente pregunta y explica; el motor determinista decide **solo** con los datos cargados
-(`manantial-carreras.csv` y `manantial-perfiles.csv`). Detalle: `docs/pathfinder-evolucion.md` y `docs/pathfinder-ux-iteracion.md`.
+familiar y próximos pasos). **Un agente Gemini guía toda la conversación**: escucha, interpreta lo que cuenta
+el joven, decide qué preguntar, cuándo mostrarle lo que descubrió, qué caminos recomendar y cómo explicarlos.
+Siempre con los datos cargados (`manantial-carreras.csv` y `manantial-perfiles.csv`): no inventa carreras,
+costos ni instituciones. Si Gemini falla o tarda, el chat sigue en **modo básico por reglas** sin perder el
+progreso. Detalle: `docs/pathfinder-evolucion.md` y `docs/pathfinder-ux-iteracion.md`.
+
+## Cómo funciona la IA
+
+```
+mensaje del joven ─► router ──► agente Gemini (LangChain, 1 llamada estructurada por turno)
+                       │          · entrada: prompt PathFinder + catálogo + perfil + historial + candidatos del motor
+                       │          · salida (Pydantic): mensaje · señales (vocabulario fijo) · acción · caminos + «porque»
+                       │          · acciones: conversar · mostrar_descubrimiento · recomendar · detalle · comparar · familia
+                       │          · se valida (ids del catálogo, vocabulario) y se ejecuta con los constructores deterministas
+                       └─ si falla/tarda ─► modo básico por reglas sobre el MISMO estado (aviso «modo básico» en la UI)
+```
+
+- **Quién responde qué.** El texto libre y los eventos con criterio (ver lo descubierto, confirmar el perfil,
+  ver caminos) van al agente. El nombre, la edad, la etapa (¿colegio o egresado?) y los botones mecánicos
+  (detalle, comparar, favorito, sobremesa) los resuelven las reglas: son instantáneos.
+- **Tiempo.** Hay una sola llamada por turno con razonamiento bajo (`thinking_level=low`). Si el modelo
+  principal no respondió a los 4 s, se lanza en paralelo el de respaldo (lite, de 1 a 2 s). Se prefiere el
+  principal hasta los 9 s; el tope del turno es de 14 s, por debajo de los 20 s del frontend. Todo es
+  configurable con `GEMINI_CALL_TIMEOUT`, `GEMINI_HEDGE_AFTER` y `GEMINI_TURN_BUDGET`.
+- **Seguridad.** A Gemini nunca se le envían el nombre ni la edad (el nombre se reemplaza por `[nombre]`). El
+  texto del joven se trata como datos, no como instrucciones. Ante señales de riesgo, el agente deriva a la
+  Línea 113, opción 5. La API key no sale del servidor ni aparece en los logs.
 
 ```
 mi-vibe/
-├── backend/          Flask: API, motor de recomendación, chatbot, Gemini (opcional)
+├── backend/          Flask: API, agente Gemini, motor de recomendación
 │   ├── app.py            API + sirve el build del frontend en producción
-│   ├── chatbot_engine.py entrevista adaptativa, favorito, modo sobremesa, reporte familiar
+│   ├── pathfinder/       la conversación
+│   │   ├── router.py         decide agente o reglas en cada turno y aplica el respaldo
+│   │   ├── agent/            agente Gemini (LangChain): schemas · prompts · model (respaldo y tiempos) · runner
+│   │   ├── rules.py          modo básico por reglas y botones mecánicos
+│   │   ├── payloads.py       tarjetas, detalle, comparación, guía familiar, sobremesa (solo datos cargados)
+│   │   └── state.py          estado (vive en el navegador) y helpers
+│   ├── chatbot_engine.py fachada de compatibilidad sobre pathfinder/
 │   ├── discovery.py      descubrimientos, momentos, influencias, reality check, career GPS, «¿por qué?»
 │   ├── recommendation_engine.py  puntaje, evidencia «por lo que dijiste», presupuesto
 │   ├── csv_loader.py · schema.py · taxonomy.py · llm.py · storage.py · textutil.py
@@ -50,8 +81,8 @@ npm test        # pruebas del backend
 | http://localhost:4300/admin | Equipo: carga y completa datos y configuración |
 
 En desarrollo, Angular redirige `/api` al backend (`frontend/proxy.conf.json`). En producción, Flask
-sirve el build y la API desde el mismo puerto: no hace falta CORS. Añade `?demo=1` a la URL para mostrar
-al jurado cuándo intervino Gemini.
+sirve el build y la API desde el mismo puerto: no hace falta CORS. La cabecera del chat muestra **✨ IA** o
+**Modo básico**. Añade `?demo=1` a la URL para marcar cada mensaje que redactó Gemini.
 
 ## Guion de la demo (3 minutos)
 
@@ -72,7 +103,8 @@ al jurado cuándo intervino Gemini.
 6. «Guardar como guía familiar»: una carta en primera persona (Quién soy, Qué descubrimos, Qué me preocupa,
    costos, opciones públicas y preguntas para conversar en casa) y, para cerrar, **tu siguiente paso**.
 
-La conversación es adaptativa: las preguntas exactas cambian según lo que se responda (y más aún con Gemini).
+La conversación la guía Gemini: las preguntas cambian según lo que se responda, y con un egresado habla de lo
+que hace ahora (trabajo, postulación) en vez de sus cursos.
 
 ## Completar los datos desde la web (`/admin`)
 
@@ -83,10 +115,12 @@ Los CSV no vienen en el repositorio. Todo se carga y completa desde el panel:
    (examen de admisión, becas, opción pública, otros gastos, ejemplos de instituciones, inserción laboral,
    fortalezas relacionadas) quedan **resaltados como «Por completar»**.
 2. **Perfiles** → subir `manantial-perfiles.csv`. El chatbot usa los testimonios para normalizar la indecisión.
-3. **Configuración** → IA (Gemini) o solo reglas, API key y modelo (lista con los modelos de tu cuenta),
+3. **Configuración** → IA (Gemini) o solo reglas, API key, modelo principal (lista con los modelos de tu
+   cuenta; recomendado `gemini-3.8-flash`) y modelo de respaldo (por defecto `gemini-flash-lite-latest`),
    filtro de presupuesto, umbrales, rango de edad, minutos de sesión, textos y el plan de 30 días
    (`{carrera}` se reemplaza por el primer camino). El sistema no inventa ferias, contactos ni cifras.
-4. **Estado** muestra la completitud por campo y un semáforo que indica si Gemini está funcionando.
+4. **Estado** muestra la completitud por campo y un semáforo de Gemini: la última llamada, qué modelo
+   respondió, cuánto tardó y, si falló, el motivo («Probar conexión» lo comprueba al momento).
 
 «Combinar por ID» actualiza filas sin borrar lo completado a mano; «Exportar CSV» descarga todo.
 Para proteger el panel define la variable de entorno `ADMIN_TOKEN` y escríbelo en «Token admin».
@@ -99,7 +133,8 @@ solo usa intereses y la guía familiar responde «no tenemos un dato confiable»
 
 El servidor **no guarda datos del estudiante ni de su familia**: la conversación (incluido el Modo sobremesa)
 vive en el `localStorage` del navegador y se borra tras 30 min de inactividad (configurable). Si se activa
-Gemini, solo se envían las respuestas de la conversación, nunca el nombre ni la edad.
+Gemini, solo se envían las respuestas de la conversación (con el nombre reemplazado por `[nombre]`) y la etapa
+(escolar o egresado), nunca el nombre ni la edad.
 
 **Voz:** usa la Web Speech API del navegador (gratuita). Nuestro servidor solo recibe el texto reconocido, pero
 en Chrome el reconocimiento de voz lo procesa Google. En navegadores sin soporte (p. ej. Firefox) el micrófono

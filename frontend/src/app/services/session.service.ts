@@ -1,11 +1,11 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { ApiService } from './api.service';
-import { BotMessage, LogEntry, Progress, SendRequest } from '../core/types';
+import { BotMessage, LogEntry, Modo, Progress, SendRequest } from '../core/types';
 
 /** v2: entrevista adaptativa de PathFinder (el estado del cuestionario fijo anterior no es compatible). */
 const KEY = 'pathfinder.v2';
 
-interface Saved { state: unknown; log: LogEntry[]; progress: Progress | null; senales: string[] | null; lastActive: number; }
+interface Saved { state: unknown; log: LogEntry[]; progress: Progress | null; senales: string[] | null; lastActive: number; modo?: Modo | null; }
 
 /**
  * Conversación del estudiante. El estado vive SOLO en este navegador (localStorage) y expira
@@ -21,6 +21,8 @@ export class SessionService {
   /** Mensajes del último turno (para leerlos en voz alta). */
   readonly lastBatch = signal<BotMessage[]>([]);
   readonly busy = signal(false);
+  /** Quién respondió el último turno: el agente Gemini («ia») o el modo básico («reglas»). */
+  readonly modo = signal<Modo | null>(null);
   readonly error = signal<string | null>(null);
   /** Índice del primer mensaje del turno actual: solo sus botones quedan activos. */
   readonly turnStart = computed(() => {
@@ -71,6 +73,9 @@ export class SessionService {
       this.progress.set(r.progress);
       this.senales.set(r.senales ?? null);
       this.lastBatch.set(r.messages);
+      // aviso una sola vez al pasar de IA a modo básico (el progreso no se pierde)
+      if (r.aviso && this.modo() !== 'reglas') this.notice('⚡ ' + r.aviso);
+      this.modo.set(r.modo ?? null);
       this.log.update((l) => [...l, ...r.messages.map((m): LogEntry => ({ from: 'bot', msg: m }))]);
       this.pending = null;
       this.error.set(null);
@@ -108,6 +113,7 @@ export class SessionService {
     this.log.set([]);
     this.progress.set(null);
     this.senales.set(null);
+    this.modo.set(null);
     this.error.set(null);
   }
 
@@ -121,7 +127,7 @@ export class SessionService {
 
   private persist(): void {
     this.lastActive = Date.now();
-    const data: Saved = { state: this.state, log: this.log(), progress: this.progress(), senales: this.senales(), lastActive: this.lastActive };
+    const data: Saved = { state: this.state, log: this.log(), progress: this.progress(), senales: this.senales(), lastActive: this.lastActive, modo: this.modo() };
     try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* modo privado */ }
   }
 
@@ -133,6 +139,7 @@ export class SessionService {
         this.log.set(s.log);
         this.progress.set(s.progress);
         this.senales.set(s.senales ?? null);
+        this.modo.set(s.modo ?? null);
         return true;
       }
       localStorage.removeItem(KEY);

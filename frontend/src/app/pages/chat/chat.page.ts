@@ -33,7 +33,13 @@ import { isDemoMode } from '../../core/format';
       <div class="border-b border-gray-200 bg-white px-4 pb-3 pt-2 dark:border-gray-800 dark:bg-gray-900">
         <div class="relative">
           <div class="[&_p]:truncate [&_p]:pr-28"><cr-progress-steps [progress]="s.progress()" /></div>
-          <div class="absolute -top-2.5 right-0 flex">
+          <div class="absolute -top-2.5 right-0 flex items-center">
+            @if (s.modo(); as modo) {
+              <span class="mr-1 hidden rounded-full px-2 py-0.5 text-xs sm:inline"
+                    [class]="modo === 'ia' ? 'bg-brand-50 text-brand-700 dark:bg-gray-800 dark:text-brand-300' : 'bg-media-bg text-ink dark:bg-amber-950 dark:text-amber-100'"
+                    [title]="modo === 'ia' ? 'Gemini te está acompañando: entiende lo que cuentas y te responde' : 'La IA no está disponible: sigo en modo básico sin perder tu progreso'"
+                    role="status">{{ modo === 'ia' ? '✨ IA' : 'Modo básico' }}</span>
+            }
             @if (v.canSpeak) {
               <button type="button" class="min-h-11 min-w-11 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-800"
                       (click)="v.toggleSpeak()" [attr.aria-pressed]="v.speakReplies()"
@@ -74,9 +80,7 @@ import { isDemoMode } from '../../core/format';
               @if (m.text) {
                 <div class="md max-w-[88%] self-start rounded-2xl rounded-bl-sm border border-gray-200 bg-white px-4 py-2.5 shadow-sm dark:border-gray-700 dark:bg-gray-900">
                   <div [innerHTML]="m.text | markdown"></div>
-                  @if (demo && m.ia) { <span class="mt-1.5 block text-xs opacity-70" title="Esta respuesta la redactó Gemini con los datos de tus carreras">✨ Respondido con Gemini</span> }
-                  @if (demo && m.ia_analisis) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini interpretó lo que contaste para descubrir señales">✨ Gemini interpretó tu respuesta</span> }
-                  @if (demo && m.ia_pregunta) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini eligió esta pregunta entre las candidatas del motor y la adaptó a lo que dijiste">✨ Pregunta elegida por Gemini</span> }
+                  @if (demo && m.ia) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini interpretó lo que contaste y redactó esta respuesta con los datos cargados">✨ Gemini</span> }
                 </div>
               }
               @if (m.payload; as p) {
@@ -110,11 +114,11 @@ import { isDemoMode } from '../../core/format';
           }
         }
         @if (s.busy()) {
-          <div class="flex gap-1 self-start rounded-2xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900" role="status">
-            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400"></span>
-            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.15s]"></span>
-            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.3s]"></span>
-            <span class="sr-only">PathFinder está escribiendo…</span>
+          <div class="flex items-center gap-1 self-start rounded-2xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900" role="status">
+            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400" aria-hidden="true"></span>
+            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.15s]" aria-hidden="true"></span>
+            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.3s]" aria-hidden="true"></span>
+            <span class="ml-2 text-xs muted">PathFinder está pensando…</span>
           </div>
         }
       </div>
