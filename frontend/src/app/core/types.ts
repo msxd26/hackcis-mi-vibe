@@ -83,6 +83,14 @@ export interface Comparison {
 
 export interface Roadmap { hoy: string[]; semana: string[]; mes: string[]; tip: string; variante?: string | null; }
 
+/** Cierre del recorrido (paso familiar completado o saltado con decisión explícita). */
+export interface ClosingCard {
+  /** Frase breve de lo que hizo el estudiante, construida por el backend. */
+  resumen: string;
+  /** Hasta 2 pasos concretos del roadmap para mostrar junto al cierre. */
+  pasos: string[];
+}
+
 export interface FamilySummary {
   text: string; preguntas: string[]; disclaimer?: string; nombre?: string; roadmap?: Roadmap;
   recomendaciones: { nombre: string; tipo: string; duracion: string; costo: string; salidas: string; compatibilidad: Nivel }[];
@@ -96,7 +104,8 @@ export type Payload =
   | { type: 'roadmap'; data: Roadmap }
   | { type: 'discovery'; data: Discovery }
   | { type: 'sobremesa_form'; data: SobremesaForm }
-  | { type: 'sobremesa'; data: Sobremesa };
+  | { type: 'sobremesa'; data: Sobremesa }
+  | { type: 'closing_card'; data: ClosingCard };
 
 export interface BotMessage {
   text?: string; buttons?: ChatButton[]; chips?: string[]; payload?: Payload;

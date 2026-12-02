@@ -56,14 +56,20 @@ import { areaIcon, levelOf, pension, years } from '../core/format';
                 <p class="mt-1 text-sm">La pensión más baja supera el presupuesto que indicaste.</p>
               }
 
-              <div class="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <div class="mt-3 flex items-center justify-between gap-2">
+                <!-- acción principal: única CTA prominente por tarjeta -->
                 <button type="button" class="btn btn-primary"
                         (click)="send.emit({ action: 'details', value: r.id, echo: 'Quiero ver los detalles de ' + r.nombre })">
                   Ver detalles de esta opción
                 </button>
-                <button type="button" class="btn" [attr.aria-pressed]="!!r.favorito"
-                        (click)="send.emit({ action: 'favorite', value: r.id, echo: 'Marco ' + r.nombre + ' como favorita' })">
-                  {{ r.favorito ? '⭐ Es tu favorita' : '☆ Marcar como favorita' }}
+                <!-- favorito: compacto, solo ícono con etiqueta accesible; no compite con la acción principal -->
+                <button type="button"
+                        class="min-h-11 min-w-11 rounded-full text-xl transition hover:bg-gray-100 dark:hover:bg-gray-700"
+                        [attr.aria-pressed]="!!r.favorito"
+                        [attr.aria-label]="r.favorito ? 'Quitar ' + r.nombre + ' de favoritas' : 'Marcar ' + r.nombre + ' como favorita'"
+                        [title]="r.favorito ? 'Quitar de favoritas' : 'Marcar como favorita'"
+                        (click)="send.emit({ action: 'favorite', value: r.id, echo: (r.favorito ? 'Quito ' : 'Marco ') + r.nombre + (r.favorito ? ' de favoritas' : ' como favorita') })">
+                  {{ r.favorito ? '⭐' : '☆' }}
                 </button>
               </div>
             </article>

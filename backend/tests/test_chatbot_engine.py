@@ -432,3 +432,134 @@ def test_discovery_hides_concerns_and_adds_voice(carreras, cfg):
     data = _payload(turn(st, ctx, action="show_discovery"), "discovery")
     assert all(d["tipo"] != "preocupacion" for d in data["descubrimientos"])
     assert data["voz"] and "familia" in data["voz"]
+
+# ---------------------------------------------------------------- mejoras UX (análisis integral)
+
+def test_m1_name_and_age_in_one_welcome_message(carreras, cfg):
+    """M1: «Soy Ana de 16 años» en ask_name captura nombre Y edad sin dos turnos separados."""
+    ctx = make_ctx(carreras, cfg)
+    r = turn(None, ctx, action="init")
+    r = turn(r["state"], ctx, action="start")
+    assert r["state"]["phase"] == "ask_name"
+    # Un mensaje con nombre + edad → debe saltar directo a ask_stage
+    r = turn(r["state"], ctx, message="Soy Ana de 16 años")
+    assert r["state"]["name"] == "Ana", f"nombre: {r['state']['name']!r}"
+    assert r["state"]["age"] == 16, f"edad: {r['state']['age']!r}"
+    assert r["state"]["phase"] == "ask_stage", f"fase: {r['state']['phase']!r}"
+    # Sin edad en el mensaje → sigue flujo normal de dos pasos
+    r2 = turn(None, ctx, action="init")
+    r2 = turn(r2["state"], ctx, action="start")
+    r2 = turn(r2["state"], ctx, message="Soy Rodrigo")
+    assert r2["state"]["name"] == "Rodrigo"
+    assert r2["state"]["phase"] == "ask_age"
+
+
+def test_m2_deepen_references_accumulated_history(carreras, cfg):
+    """M2: en fallback la pregunta de profundización menciona palabras acumuladas del historial, no solo la última."""
+    ctx = make_ctx(carreras, cfg)
+    # Primer turno: habla de dibujar → queda «dibujar» en el perfil
+    r = turn(explore(), ctx, message="me gusta dibujar personajes animados")
+    # Segundo turno: habla de código → el deepen de tecnología debería mencionar «dibujar» O «personajes» del historial
+    r2 = turn(r["state"], ctx, message="también me gusta programar juegos en mi computadora")
+    q_text = r2["state"].get("current_q", {}).get("text", "")
+    # El deepen puede profundizar en arte (primer área) o tecnología (segundo área)
+    # En cualquier caso, debe referenciar alguna palabra del perfil acumulado
+    profile_words = r2["state"]["profile"].get("palabras") or []
+    assert profile_words, "El perfil debe tener palabras acumuladas"
+    # Si hay una pregunta de profundización, debe contener una palabra del historial
+    if "deepen:" in (r2["state"].get("current_q") or {}).get("id", ""):
+        assert any(w.lower() in q_text.lower() for w in profile_words[:3]), (
+            f"Pregunta '{q_text}' no referencia ninguna de las palabras del perfil {profile_words[:3]}")
+
+
+def test_r2_family_intro_text_explains_optionality(carreras, cfg):
+    """R2: el texto del acto familiar explica que es opcional y qué se comparte."""
+    from pathfinder.payloads import family_options
+    st = bot.new_state()
+    msgs = family_options(st)
+    text = msgs[0]["text"]
+    assert "opcional" in text.lower(), "debe decir que es opcional"
+    assert "compartir" in text.lower() or "comparte" in text.lower(), "debe mencionar qué se comparte"
+    buttons = [b["label"] for b in msgs[0]["buttons"]]
+    assert any("volver" in b.lower() or "ahora no" in b.lower() for b in buttons), (
+        "debe haber un botón de salida claro")
+
+
+def test_f2_family_button_in_rec_cards_no_separate_message(carreras, cfg):
+    """F2: el botón de familia está en los botones del mensaje de rec-cards (no en un mensaje intrusivo separado).
+    La invitación familiar no debe generar un segundo mensaje de texto que interrumpa el paso 4."""
+    ctx = make_ctx(carreras, cfg)
+    r = run_sofia(ctx)
+    # El mensaje de rec-cards tiene el botón de familia en sus botones
+    rec_msg = next(m for m in r["messages"] if m.get("payload", {}).get("type") == "recommendations")
+    labels = [b["label"].lower() for b in (rec_msg.get("buttons") or [])]
+    assert any("familia" in l or "familiar" in l for l in labels), (
+        f"El botón de familia debe estar en los botones de rec-cards: {labels}")
+    # No debe haber un segundo mensaje de texto cuyo único contenido sea invitar a la familia
+    text_msgs = [m for m in r["messages"] if m.get("text") and not m.get("payload")]
+    for m in text_msgs:
+        # ningún mensaje de texto puro debe hablar de familia en el paso 4 sin acción del estudiante
+        t = m["text"].lower()
+        assert not (("familia" in t or "casa" in t) and "opcional" in t), (
+            f"No debe haber mensaje intrusivo de familia en paso 4: {m['text']!r}")
+
+
+def test_m5_favorite_message_clarifies_no_decision(carreras, cfg):
+    """M5: el texto al marcar favorita aclara que no es una decisión definitiva."""
+    ctx = make_ctx(carreras, cfg)
+    r = run_sofia(ctx)
+    recs = r["state"]["recommendations"]
+    r2 = turn(r["state"], ctx, action="favorite", value=recs[0]["id"])
+    text = r2["messages"][0]["text"]
+    assert "no significa" in text.lower() or "no es" in text.lower() or "no implica" in text.lower() or \
+           "no la elegiste" in text.lower() or "no quiere decir" in text.lower(), (
+        f"El mensaje de favorita debe aclarar que no es una decisión: {text!r}")
+
+
+# ---------------------------------------------------------------- C1: cierre inequívoco tras paso familiar
+
+def _sofia_to_share(carreras, cfg):
+    """Lleva a Sofía hasta la guía familiar completa, pasando por el flujo de presupuesto."""
+    ctx = make_ctx(carreras, cfg)
+    r = run_sofia(ctx)
+    recs = r["state"]["recommendations"]
+    r = turn(r["state"], ctx, action="favorite", value=recs[0]["id"])
+    r = turn(r["state"], ctx, action="fav_skip")  # por qué favorita: saltar → phase=share
+    # action="share" puede activar ask_budget si aún no se preguntó el presupuesto
+    r = turn(r["state"], ctx, action="share")
+    if r["state"]["phase"] == "ask_budget":
+        r = turn(r["state"], ctx, action="budget", value=None)  # presupuesto: prefiero no decir
+    # ahora sí phase == "share" con budget_asked=True → ask(share) produce la guía + closing_card
+    if r["state"]["phase"] == "share":
+        r = turn(r["state"], ctx, action="share")
+    return r
+
+
+def test_c1_share_route_ends_with_closing_card(carreras, cfg):
+    """C1: la ruta de guía familiar debe terminar con closing_card, sin botón «Empezar de nuevo» al mismo nivel."""
+    r = _sofia_to_share(carreras, cfg)
+    payloads = [m.get("payload", {}).get("type") for m in r["messages"]]
+    assert "closing_card" in payloads, f"Debe haber un closing_card al final: {payloads}"
+    cc = next(m for m in r["messages"] if m.get("payload", {}).get("type") == "closing_card")
+    assert cc["payload"]["data"]["resumen"]
+    assert "familia" in cc["payload"]["data"]["resumen"].lower() or "opciones" in cc["payload"]["data"]["resumen"].lower()
+
+
+def test_c1_sobremesa_route_ends_with_closing_card(carreras, cfg):
+    """C1: la ruta modo sobremesa también debe terminar con closing_card."""
+    ctx = make_ctx(carreras, cfg)
+    r = run_sofia(ctx)
+    r2 = turn(r["state"], ctx, action="family_prep")
+    r3 = turn(r2["state"], ctx, action="sobremesa")
+    r4 = turn(r3["state"], ctx, action="sobremesa_result",
+              value={"quien": "Mamá", "preocupaciones": [], "presupuesto": None})
+    payloads = [m.get("payload", {}).get("type") for m in r4["messages"]]
+    assert "closing_card" in payloads, f"La sobremesa debe terminar con closing_card: {payloads}"
+
+
+def test_c1_closing_card_has_no_restart_as_top_button(carreras, cfg):
+    """C1: «Empezar de nuevo» solo vive dentro de closing_card, nunca como botón de nivel superior."""
+    r = _sofia_to_share(carreras, cfg)
+    top_buttons = [b["label"] for m in r["messages"] for b in (m.get("buttons") or [])]
+    assert "Empezar de nuevo" not in top_buttons, (
+        f"«Empezar de nuevo» no debe ser un botón de nivel superior: {top_buttons}")

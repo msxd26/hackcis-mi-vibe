@@ -1,0 +1,425 @@
+
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PathFinder — Análisis Integral de UX</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, "Segoe UI", system-ui, sans-serif; font-size: 14px; line-height: 1.6; color: #1f2328; background: #fff; padding: 32px 16px 64px; }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 22px; font-weight: 700; border-bottom: 2px solid #e5e7eb; padding-bottom: 10px; margin-bottom: 6px; }
+  .subtitle { color: #57606a; font-size: 13px; margin-bottom: 32px; }
+  h2 { font-size: 16px; font-weight: 700; margin: 36px 0 10px; color: #1f2328; border-left: 3px solid #3b82d4; padding-left: 10px; }
+  h3 { font-size: 14px; font-weight: 700; margin: 20px 0 6px; color: #1f2328; }
+  p { margin-bottom: 8px; }
+  ul, ol { padding-left: 20px; margin-bottom: 10px; }
+  li { margin-bottom: 4px; }
+  .exec { background: #f7f8fa; border: 1px solid #e5e7eb; border-left: 4px solid #3b82d4; border-radius: 8px; padding: 16px 18px; margin-bottom: 32px; }
+  .exec h2 { margin-top: 0; border-left: none; padding-left: 0; font-size: 15px; color: #3b82d4; }
+  .exec ol { margin: 8px 0 0; padding-left: 18px; }
+  .exec li { margin-bottom: 6px; font-weight: 500; }
+  .exec li span { font-weight: 400; color: #57606a; }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 24px; font-size: 12.5px; }
+  th { background: #f7f8fa; text-align: left; padding: 7px 10px; border: 1px solid #e5e7eb; font-weight: 700; color: #57606a; text-transform: uppercase; font-size: 11px; letter-spacing: .04em; }
+  td { padding: 7px 10px; border: 1px solid #e5e7eb; vertical-align: top; }
+  tr:nth-child(even) td { background: #fafafa; }
+  .hi { font-weight: 700; }
+  .p1 { color: #b91c1c; font-weight: 700; }
+  .p2 { color: #d97706; font-weight: 700; }
+  .p3 { color: #2563eb; font-weight: 700; }
+  .tag { display: inline-block; border-radius: 20px; padding: 1px 8px; font-size: 11px; font-weight: 600; }
+  .tag-red { background: #fee2e2; color: #b91c1c; }
+  .tag-orange { background: #fef3c7; color: #92400e; }
+  .tag-blue { background: #dbeafe; color: #1d4ed8; }
+  .tag-green { background: #dcfce7; color: #166534; }
+  .tag-gray { background: #f3f4f6; color: #374151; }
+  .flow { display: flex; flex-direction: column; gap: 0; margin: 12px 0 24px; }
+  .step { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid #e5e7eb; border-top: none; background: #fff; font-size: 13px; }
+  .step:first-child { border-top: 1px solid #e5e7eb; border-radius: 8px 8px 0 0; }
+  .step:last-child { border-radius: 0 0 8px 8px; }
+  .step-num { flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: #3b82d4; color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+  .step-num.rules { background: #9ca3af; }
+  .step-num.gemini { background: #7c5cd8; }
+  .step-num.both { background: linear-gradient(135deg, #7c5cd8 50%, #3b82d4 50%); }
+  .step-body { flex: 1; }
+  .step-title { font-weight: 700; color: #1f2328; }
+  .step-detail { color: #57606a; margin-top: 2px; }
+  .step-issue { color: #b91c1c; font-size: 12px; margin-top: 3px; }
+  .legend { display: flex; gap: 12px; margin-bottom: 10px; font-size: 12px; flex-wrap: wrap; }
+  .legend-item { display: flex; align-items: center; gap: 5px; }
+  .legend-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+  .block { background: #f7f8fa; border: 1px solid #e5e7eb; border-radius: 8px; padding: 14px 16px; margin-bottom: 14px; }
+  .block h3 { margin-top: 0; }
+  .notice { background: #fff7ed; border: 1px solid #fed7aa; border-radius: 6px; padding: 8px 12px; font-size: 12.5px; color: #92400e; margin: 8px 0; }
+  .ok { background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 8px 12px; font-size: 12.5px; color: #166534; margin: 8px 0; }
+  .plan-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; border-bottom: 1px solid #f3f4f6; font-size: 13px; }
+  .plan-row:last-child { border-bottom: none; }
+  .plan-num { flex-shrink: 0; width: 22px; height: 22px; border-radius: 4px; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; }
+  .quote { font-style: italic; color: #57606a; border-left: 3px solid #e5e7eb; padding-left: 10px; margin: 6px 0; font-size: 13px; }
+  code { background: #f3f4f6; border-radius: 4px; padding: 1px 5px; font-family: monospace; font-size: 12px; }
+  footer { margin-top: 48px; padding-top: 16px; border-top: 1px solid #e5e7eb; text-align: center; font-size: 11px; color: #9ca3af; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>PathFinder — Análisis Integral de UX</h1>
+<p class="subtitle">Basado en inspección directa del código fuente · <code>frontend/</code> + <code>backend/</code> · Diciembre 2026</p>
+
+
+<div class="exec">
+  <h2>Resumen ejecutivo — 5 hallazgos prioritarios</h2>
+  <ol>
+    <li><span class="tag tag-red">P1 — Alto</span> <strong>El paso 1 (bienvenida, nombre, edad, etapa) es completamente mecánico</strong>: lo manejan reglas de texto fijo, sin Gemini. El tono cambia abruptamente cuando arranca la conversación real. El estudiante no puede dar nombre y edad en un solo mensaje natural.</li>
+    <li><span class="tag tag-orange">P2 — Alto</span> <strong>La etapa «En familia» no se distingue como acto separado</strong>: el estudiante no sabe que es opcional, quién tiene que usar la pantalla ni qué resultado concreto obtiene antes de entrar. El botón «👨‍👩‍👧 Preparar la conversación en casa» aparece sin contexto junto a «Comparar mis opciones».</li>
+    <li><span class="tag tag-orange">P3 — Alto</span> <strong>El botón de micrófono no tiene etiqueta visible en reposo</strong>: solo el emoji 🎙️ a 48×48 px, sin texto adyacente ni indicación de que se puede hablar. El estudiantepuede no descubrir esta función.</li>
+    <li><span class="tag tag-blue">P4 — Medio</span> <strong>El banco de preguntas (modo reglas) no hace seguimiento</strong>: si Gemini falla en mitad de la exploración, las preguntas de respaldo son genéricas y no reflejan lo que el estudiante ya contó. En modo IA, Gemini tiene el historial pero el prompt le pide respuesta breve (~80 palabras), lo que puede no ser suficiente para preguntas de seguimiento ricas.</li>
+    <li><span class="tag tag-blue">P5 — Medio</span> <strong>El badge de modo IA/reglas no explica el impacto en la experiencia</strong>: el estudiante ve «⚡» en móvil o «Modo básico» en escritorio pero no sabe qué cambia ni si su progreso peligra (en realidad no peligra, pero no se comunica).</li>
+  </ol>
+</div>
+
+
+<h2>Mapa del flujo actual</h2>
+
+<div class="legend">
+  <div class="legend-item"><div class="legend-dot" style="background:#9ca3af"></div> Solo reglas</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#7c5cd8"></div> Gemini (con fallback a reglas)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#3b82d4"></div> Reglas deterministas (botones/datos)</div>
+  <div class="legend-item"><div class="legend-dot" style="background:#b91c1c"></div> Punto de ruptura o confusión</div>
+</div>
+
+<div class="flow">
+  <div class="step"><div class="step-num rules">1</div><div class="step-body"><div class="step-title">Bienvenida (phase: welcome → ask_name → ask_age → ask_stage)</div><div class="step-detail">Texto fijo configurable + botón «Empezar». Nombre, edad y etapa: regex y reglas. <strong>Gemini no participa.</strong></div><div class="step-issue">⚠ Tono mecánico antes de la conversación real. No acepta «Hola, soy Rodrigo de 16» en un mensaje.</div></div></div>
+  <div class="step"><div class="step-num gemini">2</div><div class="step-body"><div class="step-title">Exploración (phase: explore / add_more)</div><div class="step-detail">Gemini recibe perfil parcial, historial recortado (últimas 10 líneas) y catálogo. Hace preguntas abiertas, profundiza. MIN 4 / MAX 7 turnos. Fallback: banco de 8 preguntas genéricas + preguntas de profundización por área.</div><div class="step-issue">⚠ En fallback, las preguntas de profundización (<code>DEEPEN</code>) no reflejan lo que el estudiante ya contó en ese turno. Las 8 preguntas del banco se agotan antes de los 7 turnos obligatorios si el estudiante es conversador.</div></div></div>
+  <div class="step"><div class="step-num gemini">3</div><div class="step-body"><div class="step-title">Descubrimiento (phase: discover / edit)</div><div class="step-detail">Gemini redacta el mensaje introductorio; la app muestra el componente <code>cr-discovery</code> con momentos y retrato en primera persona. Cada rasgo tiene «No me representa». Si el estudiante corrige, se recalcula el perfil.</div><div class="step-issue">⚠ La pantalla de descubrimiento solo está activa (con «No me representa») en el último turno. Si el estudiante vuelve a verla desde «Volver al resumen de mi perfil», los botones están deshabilitados (<code>active=false</code>). Puede confundir: ve los rasgos pero no puede editarlos.</div></div></div>
+  <div class="step"><div class="step-num both">4</div><div class="step-body"><div class="step-title">Recomendaciones (phase: results)</div><div class="step-detail">Gemini propone IDs del catálogo + razones; el motor determinista los completa hasta N (default: 3). Las tarjetas muestran «por qué podría encajar» con evidencia del historial. El estudiante puede ver detalles, comparar o continuar conversando.</div><div class="step-issue">⚠ El badge «Coincidencias» en comparación (<code>alta / media / baja</code>) puede parecer una medición exacta pese al disclaimer. No queda claro si «alta» significa 90% o 51%.</div></div></div>
+  <div class="step"><div class="step-num rules">5</div><div class="step-body"><div class="step-title">Familia (phase: ask_budget → share / why_fav / sobremesa)</div><div class="step-detail">El estudiante elige su favorita, escribe por qué le importa, y elige entre «Modo sobremesa» (pasar el celular) o «Guía para mi familia» (texto copiar/compartir/imprimir).</div><div class="step-issue">⚠ El acto familiar aparece como botón dentro de las opciones de estudio, sin transición ni contexto. No queda claro que es opcional ni cuándo es el momento correcto de usarlo.</div></div></div>
+</div>
+
+
+<h2>Tabla de hallazgos</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>#</th><th>Evidencia del producto</th><th>Problema</th><th>Usuario afectado</th><th>Impacto</th><th>Prioridad</th><th>Principio / fuente</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td class="hi">H1</td>
+      <td><code>router.py:23</code>: <code>AGENT_PHASES</code> no incluye <code>welcome, ask_name, ask_age, ask_stage</code>. Las 4 primeras fases son 100% reglas.</td>
+      <td>El tono cambia bruscamente al pasar de la bienvenida a la exploración. El estudiante no puede presentarse de forma natural («Hola, soy Ana de 16»).</td>
+      <td>Todo estudiante</td>
+      <td>Bajo la motivación inicial; percepción de «formulario» antes de la conversación.</td>
+      <td><span class="p1">Alto</span></td>
+      <td>Consistencia y estándares (Nielsen #4). El tono del sistema debe ser predecible.</td>
+    </tr>
+    <tr>
+      <td class="hi">H2</td>
+      <td><code>rules.py:378</code>: <code>OPTIONS_BUTTONS</code> incluye <code>«👨‍👩‍👧 Preparar la conversación en casa»</code> al mismo nivel que «Comparar estas opciones».</td>
+      <td>El acto familiar no está enmarcado como un paso diferente. El estudiante no sabe si necesita a su familia presente, si puede hacerlo solo ni qué obtendrá.</td>
+      <td>Estudiante + familia</td>
+      <td>El acto puede saltarse o malinterpretarse; la familia puede no estar disponible en ese momento.</td>
+      <td><span class="p1">Alto</span></td>
+      <td>Visibilidad del estado del sistema (Nielsen #1). El usuario debe saber qué va a pasar antes de actuar.</td>
+    </tr>
+    <tr>
+      <td class="hi">H3</td>
+      <td><code>chat.page.ts:181-184</code>: el botón de micrófono es <code>🎙️</code> sin etiqueta visible. El <code>aria-label</code> existe pero no hay texto visible.</td>
+      <td>Un estudiante que no sabe que puede hablar no descubrirá la función. No hay indicación textual en el estado reposo.</td>
+      <td>Todo estudiante, especialmente primera visita</td>
+      <td>Subutilización del modo voz, que es la experiencia más fluida para adolescentes.</td>
+      <td><span class="p1">Alto</span></td>
+      <td>WCAG 2.2 SC 2.4.6 (Encabezados y etiquetas). Visibilidad de funciones (Nielsen #6).</td>
+    </tr>
+    <tr>
+      <td class="hi">H4</td>
+      <td><code>rules.py:25-39</code>: banco de 8 preguntas. <code>DEEPEN</code> solo profundiza en la última respuesta, no en el historial acumulado. <code>router.py:AGENT_PHASES</code>: <code>explore</code> sí está; solo falla cuando Gemini no responde.</td>
+      <td>En fallback, si el estudiante habló de tecnología en el turno 2 y arte en el turno 4, la pregunta de profundización solo mira el turno 4. El banco de 8 preguntas se agota antes de los 7 turnos máximos si el estudiante es conciso.</td>
+      <td>Estudiante en modo básico (Gemini caído)</td>
+      <td>El perfil puede quedar incompleto; las preguntas pierden relevancia.</td>
+      <td><span class="p2">Medio</span></td>
+      <td>Diseño conversacional: las preguntas de seguimiento deben referenciar lo ya contado (Jurafsky &amp; Martin, Dialogue Systems).</td>
+    </tr>
+    <tr>
+      <td class="hi">H5</td>
+      <td><code>discovery.component.ts:56</code>: <code>readonly active = input(false)</code>. El componente no permite editar rasgos cuando <code>active=false</code>. <code>chat.page.ts:98</code>: <code>[active]="i &gt;= s.turnStart() &amp;&amp; !s.busy()"</code>.</td>
+      <td>Al volver al resumen de perfil desde «Volver al resumen de mi perfil», el estudiante ve los rasgos pero los botones «No me representa» no aparecen. No se indica que esa vista es de solo lectura.</td>
+      <td>Estudiante que quiere revisar su perfil tras ver opciones</td>
+      <td>El estudiante puede pensar que el sistema no le permite corregirse o que los botones están rotos.</td>
+      <td><span class="p2">Medio</span></td>
+      <td>Control del usuario y libertad (Nielsen #3). El usuario debe poder deshacer y corregir.</td>
+    </tr>
+    <tr>
+      <td class="hi">H6</td>
+      <td><code>rec-cards.component.ts:17</code>: «Las «coincidencias» indican cuánto se relaciona…». <code>comparison.component.ts:96</code>: fila «Coincidencias» muestra <code>alta / media / baja</code>.</td>
+      <td>El término «coincidencias» y los niveles (alta/media/baja) pueden percibirse como un porcentaje o puntaje científico. El disclaimer existe pero está en texto pequeño separado de los valores.</td>
+      <td>Estudiante y familia</td>
+      <td>Decisiones basadas en una «puntuación» percibida en vez de en la exploración cualitativa.</td>
+      <td><span class="p2">Medio</span></td>
+      <td>Heurística de «no fingir precisión que no existe» (Shneiderman). No inventar certeza con datos inciertos.</td>
+    </tr>
+    <tr>
+      <td class="hi">H7</td>
+      <td><code>chat.page.ts:148</code>: «Tómate tu tiempo: las pausas no cortan la grabación…» — aparece solo cuando la grabación está activa.</td>
+      <td>El estudiante no sabe cómo funciona el micrófono antes de pulsarlo. La instrucción sobre pausas y revisión del texto llega demasiado tarde (cuando ya está grabando).</td>
+      <td>Primera visita</td>
+      <td>Ansiedad al grabar; posibles cancelaciones innecesarias.</td>
+      <td><span class="p2">Medio</span></td>
+      <td>Reconocimiento antes que recuerdo (Nielsen #6). Las instrucciones clave deben ser visibles antes de la acción.</td>
+    </tr>
+    <tr>
+      <td class="hi">H8</td>
+      <td><code>rules.py:255-262</code>: botones del resumen de perfil: «Sí, me reconozco: ver opciones de estudio» / «Quiero contarte algo más».</td>
+      <td>«Sí, me reconozco: ver opciones de estudio» combina una afirmación personal con una acción de navegación. Si el estudiante se reconoce parcialmente, no tiene opción intermedia visible sin leer las instrucciones del componente.</td>
+      <td>Estudiante indeciso</td>
+      <td>Puede confirmar el perfil por presión de flujo sin corregirlo.</td>
+      <td><span class="p3">Bajo-Medio</span></td>
+      <td>Lenguaje de usuario (Nielsen #2). Los botones deben expresar una acción, no una declaración de identidad.</td>
+    </tr>
+    <tr>
+      <td class="hi">H9</td>
+      <td><code>rules.py:275-278</code>: texto de bienvenida: «No es un test: conversamos sobre cosas que has vivido… Unos 10 minutos.»</td>
+      <td>«Unos 10 minutos» es una estimación no verificada que depende del catálogo cargado y la velocidad del estudiante. En un catálogo pequeño de prueba, el flujo puede durar 3 minutos.</td>
+      <td>Todo estudiante</td>
+      <td>Expectativa incorrecta; puede abandonar si termina antes o impacientarse si tarda más.</td>
+      <td><span class="p3">Bajo</span></td>
+      <td>Gestión de expectativas (Nielsen #1). No prometer tiempos fijos que dependen de variables externas.</td>
+    </tr>
+    <tr>
+      <td class="hi">H10</td>
+      <td><code>chat.page.ts:309</code>: <code>confirm('¿Empezar de nuevo?…')</code>. El diálogo nativo del navegador no sigue el estilo de PathFinder y bloquea el hilo principal.</td>
+      <td>Un confirm() nativo en móvil es difícil de cancelar con un solo pulgar y visualmente disonante.</td>
+      <td>Usuario móvil</td>
+      <td>Reinicio accidental o frustración al cancelar.</td>
+      <td><span class="p3">Bajo</span></td>
+      <td>Consistencia y estándares (Nielsen #4). WCAG 2.2 Criterio 2.5.3 (tamaño objetivo táctil).</td>
+    </tr>
+  </tbody>
+</table>
+
+
+<h2>Flujo objetivo propuesto</h2>
+
+<div class="block">
+  <h3>Acto 1 — Bienvenida y presentación</h3>
+  <p><strong>Estado actual:</strong> reglas puras; el estudiante no puede presentarse con nombre y edad en un mensaje.</p>
+  <p><strong>Propuesta:</strong> Mantener la captura de nombre y edad por reglas (nunca sale del servidor), pero añadir reconocimiento de presentaciones naturales en la fase <code>welcome</code>: si el estudiante escribe «Hola, soy Ana de 16, estoy en 5to», el sistema captura nombre y edad en un solo turno y pasa directamente a preguntar la etapa. La bienvenida debe terminar con una micro-pregunta que inicie tono conversacional: en vez de solo «Empezar a conversar», añadir una línea de Gemini (si está disponible) que personalice el primer mensaje de la exploración usando el nombre.</p>
+  <div class="ok">✅ Lo que ya funciona: el texto de bienvenida es claro, honesto y no promete certeza. La captura de nombre jamás llega a Gemini (privacidad).</div>
+</div>
+
+<div class="block">
+  <h3>Acto 2 — Exploración con IA continua</h3>
+  <p><strong>Estado actual:</strong> Gemini conduce si está disponible; el fallback a reglas no refleja lo ya contado.</p>
+  <p><strong>Propuesta:</strong> En el modo reglas (fallback), las preguntas de profundización <code>DEEPEN</code> deben mirar el perfil acumulado, no solo la última respuesta. Si el estudiante ya nombró «dibujo» en el turno 1 y «código» en el turno 3, la pregunta de profundización puede referenciar ambos: «Me contaste que disfrutas dibujar y crear cosas en la computadora. ¿Qué parte disfrutas más: el diseño visual o que funcione?». Esto se puede implementar sin Gemini, revisando <code>state["profile"]["palabras"]</code>.</p>
+  <div class="notice">⚠ El prompt de Gemini pide respuestas de ~80 palabras. Para preguntas de seguimiento ricas («cuéntame la última vez que…»), 80 palabras pueden ser suficientes, pero si el estudiante da una respuesta muy corta, Gemini tiene poco margen para profundizar sin violar el límite. Evaluar si aumentar a ~120 palabras para la fase <code>explore</code>.</div>
+</div>
+
+<div class="block">
+  <h3>Acto 3 — Descubrimiento y corrección</h3>
+  <p><strong>Estado actual:</strong> «No me representa» solo activo en el último turno; al volver, los botones desaparecen sin indicación.</p>
+  <p><strong>Propuesta:</strong> Cuando el estudiante vuelve al resumen con <code>show_discovery</code>, mostrar una nota visible («Puedes marcar lo que no encaje o contarme algo más») y habilitar los botones de edición siempre que la fase sea <code>discover</code> o <code>edit</code>. El <code>active</code> del componente debería ser <code>true</code> cuando la fase actual es <code>discover</code> o <code>edit</code>, independientemente del índice del mensaje en el log.</p>
+</div>
+
+<div class="block">
+  <h3>Acto 4 — Opciones y comparación</h3>
+  <p><strong>Estado actual:</strong> tarjetas bien estructuradas; «coincidencias» puede percibirse como puntaje.</p>
+  <p><strong>Propuesta:</strong> Cambiar la etiqueta «Coincidencias» por «Qué tan cercana» o añadir un descriptor cualitativo junto al badge: en vez de solo <span style="background:#dcfce7;color:#166534;padding:1px 6px;border-radius:20px;font-size:11px;font-weight:700">Alta compatibilidad</span> mostrar «Alta — hay varias cosas que contaste que conectan con esta opción». Esto ya está en el texto de «Por qué podría encajar contigo», pero la etiqueta aislada puede engañar.</p>
+</div>
+
+<div class="block">
+  <h3>Acto 5 — Familia</h3>
+  <p><strong>Estado actual:</strong> el botón de familia aparece entre los botones de opciones, sin transición ni contexto.</p>
+  <p><strong>Propuesta (ver sección 6).</strong></p>
+</div>
+
+
+<h2>Estrategia de conversación</h2>
+
+<p>La estrategia actual de Gemini (con el sistema de señales <code>Senales</code>) está bien diseñada. Las mejoras son incrementales:</p>
+
+<table>
+  <thead>
+    <tr><th>Dimensión</th><th>Pregunta de ejemplo (Gemini / fallback)</th><th>Señal buscada</th><th>Seguimiento si la respuesta es vaga</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><strong>Interés + ejemplo concreto</strong></td>
+      <td>«¿Qué fue lo último que hiciste que realmente disfrutaste? Cuéntamelo como se lo contarías a un amigo»</td>
+      <td>Áreas de interés, palabras clave, momento</td>
+      <td>«¿Fue algo que hiciste solo/a o con otros?» — ayuda a distinguir interés individual de trabajo en equipo.</td>
+    </tr>
+    <tr>
+      <td><strong>Fortaleza + evidencia</strong></td>
+      <td>«Piensa en algo que hiciste y te dejó orgulloso/a. ¿Qué pasó y qué hiciste tú en específico?»</td>
+      <td>Fortalezas, rol, momento de liderazgo/creatividad</td>
+      <td>«¿Alguien más lo notó? ¿Te lo dijeron?» — ancla la fortaleza en feedback externo.</td>
+    </tr>
+    <tr>
+      <td><strong>Preferencia de aprendizaje</strong></td>
+      <td>«¿Qué haces cuando algo te interesa mucho? ¿Lo buscas, lo pruebas, le preguntas a alguien?»</td>
+      <td>Estilo de aprendizaje (exploratorio, colaborativo, práctico)</td>
+      <td>«Dame un ejemplo reciente.» — impide respuestas abstractas.</td>
+    </tr>
+    <tr>
+      <td><strong>Valores / lo que importa</strong></td>
+      <td>«Imagina un día normal tuyo dentro de 10 años. ¿Qué tendría que pasar para que digas "me gusta mi vida"?»</td>
+      <td>Valores (estabilidad, impacto, creatividad, familia)</td>
+      <td>«De todo lo que dijiste, ¿qué es lo que más importa?» — fuerza priorización.</td>
+    </tr>
+    <tr>
+      <td><strong>Restricciones prácticas</strong><br /><em>(solo si relevante)</em></td>
+      <td>«¿Hay algo que necesites tener en cuenta al elegir, como cuánto tiempo quieres dedicarle o si necesitas trabajar mientras estudias?»</td>
+      <td>Presupuesto, duración preferida, posibilidad de trabajar</td>
+      <td>Solo preguntar esto si el estudiante mencionó preocupaciones económicas o de tiempo; no preguntar por defecto.</td>
+    </tr>
+  </tbody>
+</table>
+
+<p><strong>Cómo evitar saltar a recomendaciones con evidencia insuficiente:</strong> la lógica actual en <code>_interview_done()</code> requiere al menos: <code>interes AND (fortaleza OR rol) AND valores</code> con MIN 4 turnos. Esto es correcto. La mejora es <em>comunicárselo al estudiante</em>: si Gemini decide recomendar antes de cubrir todas las dimensiones (porque el estudiante pidió ver caminos), el mensaje de recomendación debe incluir: «Todavía no conozco bien [dimensión faltante]; puedes contarme más después y recalcular.»</p>
+
+
+<h2>Propuesta — Etapa familiar y control de micrófono</h2>
+
+<div class="block">
+  <h3>Etapa familiar: copy y comportamiento propuestos</h3>
+
+  <p><strong>Título del acto (antes del botón):</strong></p>
+  <div class="quote">«¿Quieres compartir lo que descubriste con tu familia?»</div>
+
+  <p><strong>Texto introductorio sugerido</strong> (aparece cuando el estudiante toca «Preparar la conversación en casa»):</p>
+  <div class="quote">«Esta parte es opcional. Si quieres conversarlo en casa, te ayudo a preparar un resumen con todo lo que descubriste: qué te interesa, por qué encaja con lo que contaste y qué preguntas pueden hacerse juntos. Puedes compartirlo por mensaje, imprimirlo o mostrárselo en el celular.»</div>
+
+  <p><strong>Aclaraciones que el copy debe resolver antes de entrar:</strong></p>
+  <ul>
+    <li>¿Es opcional? → Sí, siempre visible el botón «Ahora no, volver a mis opciones».</li>
+    <li>¿Quién usa el celular? → El resumen es para compartir; el Modo Sobremesa es para que la familia responda en el mismo dispositivo.</li>
+    <li>¿Qué datos se comparten? → Solo lo que el estudiante confirmó (no el nombre completo ni la edad si no los dio). El texto debe decirlo.</li>
+    <li>¿Se puede retomar? → Sí; el resumen siempre se puede regenerar desde «Volver a mis opciones».</li>
+  </ul>
+
+  <p><strong>Botones propuestos (en orden de flujo):</strong></p>
+  <ul>
+    <li>«📄 Preparar una guía para mi familia» — acción principal, abre el resumen.</li>
+    <li>«📱 Pasar el celular a mi familia ahora» — modo sobremesa, solo si tienen la familia presente.</li>
+    <li>«Ahora no, volver a mis opciones» — salida clara, sin culpa.</li>
+  </ul>
+
+  <p><strong>Lo que NO debe hacer esta etapa:</strong> no pedir al estudiante que elija su carrera. El favorito es un punto de partida para la conversación, no una decisión. El texto de «⭐ Marcar como favorita» ya está bien orientado; añadir una nota: «Marcarla como favorita no significa que la elegiste: es para que la guía familiar tenga un punto de partida concreto.»</p>
+</div>
+
+<div class="block">
+  <h3>Control de micrófono: propuesta completa</h3>
+
+  <p><strong>Estado reposo (antes de grabar):</strong></p>
+  <ul>
+    <li>Añadir etiqueta textual visible junto al ícono: «Hablar» (en móvil, 2–3 caracteres son suficientes junto al 🎙️).</li>
+    <li>Añadir una línea de ayuda persistente debajo del campo de texto la primera vez: «También puedes responder hablando: toca 🎙️, habla con calma y cuando acabes toca «Terminé».» Con un enlace para cerrarla.</li>
+  </ul>
+
+  <p><strong>Estados visuales distinguibles (no solo color):</strong></p>
+  <table>
+    <thead><tr><th>Estado</th><th>Señal visual propuesta</th><th>Texto visible</th></tr></thead>
+    <tbody>
+      <tr><td>Inactivo</td><td>Fondo brand-600, sin animación</td><td>«🎙️ Hablar»</td></tr>
+      <tr><td>Grabando</td><td>Pulso rojo animado (<code>animate-pulse</code>) + borde rojo</td><td>«Grabando — pausas OK» (ya existe, mantener)</td></tr>
+      <tr><td>Procesando</td><td>Spinner o indicador de carga</td><td>«Procesando lo que dijiste…» (ya existe)</td></tr>
+      <tr><td>Revisión</td><td>Campo de texto expandido con borde brand</td><td>«Revisa el texto antes de enviar» (ya existe)</td></tr>
+      <tr><td>Error</td><td>Fondo amber, ícono ⚠</td><td>Mensaje específico por tipo (ya existe: permiso denegado, no soportado, error de red)</td></tr>
+    </tbody>
+  </table>
+
+  <p><strong>Accesibilidad:</strong> <code>aria-label</code> dinámico ya existe. Añadir <code>aria-live="polite"</code> al contenedor del estado de grabación para que lectores de pantalla anuncien cambios. El foco al iniciar grabación ya va a «Terminé» (<code>chat.page.ts:244</code>). El estado de error ya tiene <code>role="alert"</code>. Revisar contraste del emoji sobre fondo brand-600 — un emoji puede no cumplir 4.5:1 en todos los navegadores; complementar con texto visible.</p>
+
+  <p><strong>Cancelar / pasar a texto:</strong> ya existen «Cancelar» y «⌨️ Escribir mi respuesta». Propuesta: renombrar «Cancelar» a «Cancelar y borrar» para que quede claro que descarta lo grabado.</p>
+</div>
+
+
+<h2>Plan priorizado</h2>
+
+<h3>Mejoras rápidas (1–3 días, sin cambios de arquitectura)</h3>
+<div class="block">
+  <div class="plan-row"><div class="plan-num tag-red" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:700">R1</div><div><strong>Añadir etiqueta «Hablar» junto al botón 🎙️</strong> en <code>chat.page.ts</code>. Cambio de 1 línea de template. Impacto inmediato en descubribilidad.</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:700">R2</div><div><strong>Añadir texto introductorio antes del acto familiar</strong> en <code>rules.py:family_options()</code>. Reemplazar el mensaje actual por uno que explique opcionalidad, quién usa el celular y qué datos se comparten.</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:700">R3</div><div><strong>Habilitar «No me representa» al volver al resumen</strong> (H5): cambiar la condición de <code>active</code> en <code>chat.page.ts:98</code> para que sea <code>true</code> cuando la fase del estado sea <code>discover</code> o <code>edit</code>, no solo cuando sea el último turno del log.</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700">R4</div><div><strong>Renombrar «Cancelar» a «Cancelar y borrar»</strong> en el control de grabación. Claridad sobre la irreversibilidad.</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700">R5</div><div><strong>Separar el botón de familia de los botones de opciones</strong>: moverlo a un área visual diferente (debajo de las tarjetas con un separador o una sección «¿Qué sigue?»), no en el mismo nivel que «Comparar estas opciones».</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:700">R6</div><div><strong>Reemplazar <code>confirm()</code> de reinicio</strong> por un diálogo inline en el template Angular con botones de tamaño táctil adecuado (mín. 44×44 px, WCAG 2.5.8).</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:700">R7</div><div><strong>Añadir nota «Esta vista es de solo lectura»</strong> cuando <code>active=false</code> en <code>cr-discovery</code>, con un botón «Editar lo que ves» que lleve a <code>action: 'edit_profile'</code>.</div></div>
+</div>
+
+<h3>Mejoras de mediano plazo (1–2 semanas)</h3>
+<div class="block">
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fee2e2;color:#b91c1c;font-size:11px;font-weight:700">M1</div><div><strong>Captura natural de nombre y edad en un mensaje</strong> (H1): en la fase <code>welcome</code> de <code>rules.py:_handle_text</code>, reconocer «Hola, soy Ana de 16» y capturar ambos datos sin dos turnos separados. Requiere una expresión regular adicional y tests.</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700">M2</div><div><strong>Preguntas de profundización en fallback que referencian el historial</strong> (H4): en <code>candidates()</code> de <code>rules.py</code>, mirar <code>state["profile"]["palabras"][:3]</code> para personalizar la pregunta de profundización incluso sin Gemini.</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700">M3</div><div><strong>Rótulo y descriptor cualitativo de «coincidencias»</strong> (H6): en <code>rec-cards.component.ts</code> y <code>comparison.component.ts</code>, añadir una frase explicativa dentro del badge o inmediatamente debajo, usando las palabras del estudiante («alta — conecta con lo que contaste sobre X»).</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:700">M4</div><div><strong>Ayuda sobre el micrófono visible antes de grabar</strong> (H7): un tooltip o banner contextual la primera vez, que explique pausas, revisión y cancelación. Se puede implementar con un signal <code>hasUsedMic</code> en <code>localStorage</code>.</div></div>
+  <div class="plan-row"><div class="plan-num" style="display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:4px;background:#dbeafe;color:#1d4ed8;font-size:11px;font-weight:700">M5</div><div><strong>Separar el botón «Marcar como favorita» de «Preparar conversación en casa»</strong>: el estudiante puede querer marcar favorita antes de terminar de comparar; la favorita no debe obligar a entrar en el acto familiar de inmediato.</div></div>
+</div>
+
+<h3>Dependencias y riesgos</h3>
+<ul>
+  <li><strong>M1</strong> (captura natural) requiere cuidado en el regex para no capturar nombres en medio de frases («me dijeron que Ana estudia»). Mitigar con tests y un umbral de confianza como el de <code>names.py</code>.</li>
+  <li><strong>R3</strong> (habilitar edición en vista pasada del perfil) requiere verificar que el agente no interprete el botón «No me representa» como un evento fuera de la fase <code>discover</code>. El handler <code>reject_discovery</code> en <code>rules.py:472</code> ya lo maneja bien independientemente de la fase.</li>
+  <li>Las mejoras de copy (R2, M3, M5) no requieren cambios de arquitectura, pero deben coordinarse con el equipo para mantener el tono («español peruano neutro, de tú, cálido y sencillo»).</li>
+</ul>
+
+
+<h2>Plan de validación</h2>
+
+<p><em>Nota: las pruebas con menores requieren autorización de tutores legales, supervisión de un adulto responsable y anonimización de datos. No realizar sin las salvaguardas adecuadas.</em></p>
+
+<table>
+  <thead><tr><th>Hallazgo</th><th>Tarea observable</th><th>Criterio de éxito</th></tr></thead>
+  <tbody>
+    <tr>
+      <td>H3 — Micrófono</td>
+      <td>«Sin explicar nada, abre PathFinder y envía una respuesta.» Observar si el participante descubre el micrófono espontáneamente.</td>
+      <td>≥ 7/10 participantes tocan el micrófono sin ser instruidos.</td>
+    </tr>
+    <tr>
+      <td>H2 — Familia</td>
+      <td>«Llega hasta tus opciones de estudio. Explícame qué haría el botón 'Preparar la conversación en casa'.»</td>
+      <td>≥ 7/10 describen correctamente que es para su familia y que es opcional.</td>
+    </tr>
+    <tr>
+      <td>H5 — Edición del perfil</td>
+      <td>«Revisa tu resumen de perfil. ¿Puedes quitar algo que no te represente?»</td>
+      <td>≥ 7/10 encuentran cómo editar sin ayuda, con la mejora R3 aplicada.</td>
+    </tr>
+    <tr>
+      <td>H6 — Coincidencias</td>
+      <td>«¿Qué crees que significa que una opción tiene 'alta compatibilidad'? ¿Cómo lo calculó PathFinder?»</td>
+      <td>≥ 6/10 responden «según lo que conté» en vez de «un porcentaje» o «un test».</td>
+    </tr>
+    <tr>
+      <td>H1 — Tono</td>
+      <td>Después de la sesión: «¿Cuándo sentiste que PathFinder te estaba escuchando de verdad?»</td>
+      <td>≥ 7/10 mencionan la fase de exploración o el resumen de perfil, no el inicio.</td>
+    </tr>
+    <tr>
+      <td>Accesibilidad</td>
+      <td>Recorrido completo con VoiceOver (iOS) o TalkBack (Android): botones de grabación, accordeones y botones de acción.</td>
+      <td>Todos los controles anuncian su estado actual; el estudiante puede completar el flujo solo con teclado/lector de pantalla.</td>
+    </tr>
+  </tbody>
+</table>
+
+
+<h2>Limitaciones y preguntas abiertas</h2>
+
+<ul>
+  <li><strong>No se ejecutó el flujo en un navegador real.</strong> El análisis se basa exclusivamente en el código fuente; algunos comportamientos visuales (animaciones, scroll, renderizado de acordeones) no se verificaron en dispositivo.</li>
+  <li><strong>No se probó con usuarios reales.</strong> Todas las estimaciones de impacto son hipótesis informadas por los principios de usabilidad y el diseño del código; requieren validación con el público objetivo.</li>
+  <li><strong>El catálogo de datos real no estaba disponible.</strong> El análisis usó el CSV de muestra de los tests (<code>conftest.py</code>). Con un catálogo de producción mayor, el comportamiento de <code>career_gps</code>, <code>reality_check</code> y las recomendaciones puede variar.</li>
+  <li><strong>Tiempo estimado de la conversación.</strong> El texto de bienvenida dice «Unos 10 minutos». No se midió el tiempo real con el catálogo de producción; puede no ser correcto.</li>
+  <li><strong>Decisión pendiente: ¿el acto familiar debe ser un paso numerado?</strong> Actualmente es el paso 5 en <code>STEPS</code>, pero visualmente aparece como botón entre opciones. Definir si se quiere que el estudiante llegue ahí de forma explícita o si puede accederse desde cualquier punto.</li>
+  <li><strong>Decisión pendiente: ¿Gemini debe participar en la bienvenida?</strong> Hacerlo supondría una llamada a la API antes de que el estudiante haya dado ninguna señal de interés. El costo por sesión podría aumentar; evaluar con el equipo.</li>
+</ul>
+
+<footer>Análisis generado por IBM Bob a partir del código fuente del repositorio. No contiene datos de usuarios reales. · Made with IBM Bob</footer>
+</div>
+</body>
+</html>

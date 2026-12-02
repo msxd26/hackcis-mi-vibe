@@ -322,3 +322,31 @@ def test_ambiguous_labels_are_gone_from_the_app():
     hits = [str(f.relative_to(root)) for f in files
             if ".venv" not in f.parts and "tests" not in f.parts and banned.search(f.read_text(encoding="utf-8"))]
     assert hits == []
+
+
+# ---------------------------------------------------------------- consistencia de navegación en results (UI)
+
+def test_results_conversation_offers_back_to_profile_button(gemini, ctx):
+    """En la fase results, el agente debe ofrecer «Volver a mis opciones»; el botón ← Atrás del encabezado
+    cubre la navegación hacia el perfil — no es necesario duplicarlo en los botones del chat."""
+    gemini.behaviors[PRIMARY] = turno()
+    r = _recommended(gemini, ctx)
+    # El primer mensaje tiene las rec-cards; el bot responde una pregunta libre sobre las opciones
+    gemini.behaviors[PRIMARY] = Turno(mensaje="Claro, te explico más sobre Diseño Gráfico.",
+                                      accion="conversar")
+    r = talk(r["state"], ctx, message="¿qué tal Diseño Gráfico?")
+    assert r["state"]["phase"] == "results"
+    buttons = [b["label"] for m in r["messages"] for b in (m.get("buttons") or [])]
+    assert "Volver a mis opciones" in buttons
+    # F3: «Volver al resumen de mi perfil» se eliminó del chat en results (← Atrás lo cubre)
+    assert "Volver al resumen de mi perfil" not in buttons
+
+
+def test_redirect_message_is_clear_and_safe_for_adolescents(ctx, monkeypatch):
+    """La redirección fuera de alcance debe ser amable, breve y no contener jerga técnica."""
+    from pathfinder.agent import guard as g
+    for text in (g.REDIRECT, g.MANIPULATION):
+        assert len(text) < 300, "El mensaje de redirección es demasiado largo para un adolescente"
+        assert "PathFinder" in text or "hacer" in text, "Debe mencionar qué sí puede hacer"
+        assert "prompt" not in text.lower() and "api" not in text.lower(), "No debe exponer jerga técnica"
+        assert "¿" in text, "Debe terminar con una pregunta que invite a continuar"
