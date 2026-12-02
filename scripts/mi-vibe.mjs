@@ -4,7 +4,7 @@
  *   setup  crea backend/.venv, instala requirements y las dependencias de frontend/
  *   dev    backend (http://localhost:5000) + Angular con recarga (http://localhost:4300)
  *   start  solo el backend, sirviendo el build de Angular (ejecuta antes `npm run build`)
- *   test   pruebas del backend (pytest)
+ *   test   pruebas del backend (pytest) y de la grabación por voz (node --test)
  */
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -91,6 +91,7 @@ switch (cmd) {
     break;
   case 'test':
     run(python(), ['-m', 'pytest', join('backend', 'tests'), '-q', ...process.argv.slice(3)]);
+    run(process.execPath, ['--test', join('frontend', 'tests')]);
     break;
   default:
     console.log('Uso: npm run setup | dev | build | start | test');

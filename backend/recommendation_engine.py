@@ -161,25 +161,7 @@ def generate_recommendations(profile, carreras, cfg):
         if s not in chosen:
             chosen.append(s)
 
-    recs = []
-    for s in chosen:
-        c = s["career"]
-        recs.append({
-            "id": c.get("id"),
-            "nombre": c.get("nombre"),
-            "tipo": c.get("tipo"),
-            "area": c.get("area"),
-            "duracion_anios": c.get("duracion_anios"),
-            "pension_min": c.get("pension_mensual_min_soles_ref"),
-            "pension_max": c.get("pension_mensual_max_soles_ref"),
-            "opcion_publica": c.get("opcion_publica"),
-            "score": s["score"],
-            "compatibilidad": compat_level(s["score"], cfg),
-            "razones": s["razones"],
-            "intereses_match": s["detail"]["intereses"],
-            "fortalezas_match": s["detail"]["fortalezas"],
-            "dentro_presupuesto": s["affordable"],
-        })
+    recs = [_rec(s["career"], s["detail"], s["affordable"], cfg) for s in chosen]
     return {
         "status": "ok",
         "recommendations": recs,
@@ -187,6 +169,39 @@ def generate_recommendations(profile, carreras, cfg):
         "filtro_economico": economic,
         "fuera_de_presupuesto": [r["id"] for r in recs if not r["dentro_presupuesto"]],
     }
+
+
+def _rec(c, detail, affordable, cfg):
+    return {
+        "id": c.get("id"),
+        "nombre": c.get("nombre"),
+        "tipo": c.get("tipo"),
+        "area": c.get("area"),
+        "duracion_anios": c.get("duracion_anios"),
+        "pension_min": c.get("pension_mensual_min_soles_ref"),
+        "pension_max": c.get("pension_mensual_max_soles_ref"),
+        "opcion_publica": c.get("opcion_publica"),
+        "score": detail["score"],
+        "compatibilidad": compat_level(detail["score"], cfg),
+        "razones": detail["razones"],
+        "intereses_match": detail["intereses"],
+        "fortalezas_match": detail["fortalezas"],
+        "dentro_presupuesto": affordable,
+    }
+
+
+def recommendation_for(career, profile, cfg):
+    """Tarjeta de un camino concreto (el que eligió el agente), con el mismo esquema que generate_recommendations."""
+    return _rec(career, score_detail(career, profile), is_affordable(career, profile.get("presupuesto"), cfg), cfg)
+
+
+def ranking(profile, carreras, limit=8):
+    """Candidatos del motor (puntaje > 0, de mayor a menor) para darle contexto al agente."""
+    scored = [(score_detail(c, profile), c) for c in carreras]
+    scored = [(d, c) for d, c in scored if d["score"] > 0]
+    scored.sort(key=lambda x: x[0]["score"], reverse=True)
+    return [{"id": c.get("id"), "nombre": c.get("nombre"), "puntaje": d["score"], "razones": d["razones"][:2]}
+            for d, c in scored[:limit]]
 
 
 def best_fit(recs, priorities):

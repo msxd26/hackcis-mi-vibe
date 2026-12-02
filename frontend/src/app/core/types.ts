@@ -24,7 +24,7 @@ export interface Discovery {
   voz?: string | null;
 }
 
-/** «Cómo sería tu vida aquí»: contexto general del área (o el dato de la carrera si está cargado). */
+/** «Cómo suele ser el trabajo en esta área»: contexto general del área (o el dato de la carrera si está cargado). */
 export interface CareerLife { dia: string | null; problemas: string | null; personas: string | null; trabajos: string[]; }
 
 export interface RealityCheck { atractivo: string[]; desafiante: string[]; preguntas: string[]; nota: string; }
@@ -58,11 +58,19 @@ export interface Details {
   };
   salidas: string[]; opcion_publica?: string | null; becas?: string | null;
   vida?: CareerLife | null; reality?: RealityCheck; gps?: Gps | null;
+  duracion_anios?: number | null; pension_min?: number | null; pension_max?: number | null;
+  /** Pasos concretos para investigar, armados solo con datos del catálogo. */
+  siguientes_pasos?: string[];
+  /** Datos que el catálogo no tiene para esta opción (se dicen, no se inventan). */
+  faltan?: string[];
+  /** Interpretación de PathFinder (solo si la opción fue recomendada), separada de los datos del catálogo. */
+  encaje?: { porque: string; porque_ia: boolean; evidencia: Evidence[] } | null;
 }
 
 export interface ComparisonColumn {
   id: string; nombre: string; tipo?: string; duracion_anios?: number | null; costo: string;
-  pension_min?: number | null; compatibilidad: Nivel; score: number; opcion_publica?: string | null; salidas: string[];
+  pension_min?: number | null; pension_max?: number | null; examen_admision?: string | null;
+  compatibilidad: Nivel; score: number; opcion_publica?: string | null; salidas: string[];
 }
 export interface Priorities { costo: number; duracion: number; compatibilidad: number; }
 export interface Comparison {
@@ -92,13 +100,25 @@ export type Payload =
 
 export interface BotMessage {
   text?: string; buttons?: ChatButton[]; chips?: string[]; payload?: Payload;
-  ia?: boolean; ia_analisis?: boolean; ia_pregunta?: boolean;
+  /** Texto redactado por el agente Gemini (la etiqueta solo se muestra en modo demo). */
+  ia?: boolean;
 }
 
 export interface Progress { step: number; total: number; label: string; steps: string[]; }
 
+/** Quién respondió el turno: el agente Gemini o el modo básico por reglas (respaldo). */
+export type Modo = 'ia' | 'reglas';
+
 export interface ChatResponse {
   state: unknown; messages: BotMessage[]; progress: Progress;
+  modo?: Modo;
+  /** Presente cuando Gemini falló y el turno se respondió en modo básico. */
+  aviso?: string;
+  /** Modelo de Gemini que respondió (principal o respaldo). */
+  modelo?: string;
+  /** Quién produjo ESTE turno y, si fueron las reglas, por qué (diagnóstico; sin datos personales). */
+  motor?: 'gemini' | 'reglas';
+  motivo?: 'diseño' | 'ia_desactivada' | 'fallback';
   /** «Lo que voy descubriendo de ti»: señales reales durante la conversación (nunca carreras). */
   senales: string[] | null;
 }
@@ -123,7 +143,10 @@ export interface Schema { carreras: FieldDef[]; perfiles: FieldDef[]; config: Fi
 export type Kind = 'carreras' | 'perfiles';
 export type Row = Record<string, unknown> & { id?: string; nombre?: string; _faltantes: string[]; _errores: string[]; extra?: unknown };
 
-export interface LlmStatus { ok: boolean | null; cuando: string | null; modelo: string | null; uso: string | null; detalle: string | null; }
+export interface LlmStatus {
+  ok: boolean | null; cuando: string | null; modelo: string | null; uso: string | null; detalle: string | null;
+  segundos?: number | null;
+}
 export interface KindStatus {
   total: number; faltantes_por_campo: Record<string, number>; filas_con_errores: { id?: string; errores: string[] }[];
 }

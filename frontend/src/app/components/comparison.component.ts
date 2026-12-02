@@ -1,81 +1,80 @@
 import { Component, computed, input, output } from '@angular/core';
-import { Comparison, ComparisonColumn, SendRequest } from '../core/types';
-import { levelOf } from '../core/format';
+import { Comparison, ComparisonColumn, Nivel, SendRequest } from '../core/types';
+import { levelOf, pension, years } from '../core/format';
 
 type Prio = 'duracion' | 'costo' | 'compatibilidad';
+const LEVEL_RANK: Record<Nivel, number> = { alta: 3, media: 2, baja: 1 };
 
 /**
- * Comparar es decidir: «qué ganas y qué sacrificas» con cada camino, en vez de un ranking abstracto.
- * Una sola pregunta de elección («¿qué te pesa más?») reemplaza los sliders de 0 a 5.
+ * Comparación pensada para el teléfono: una tarjeta por opción, con los mismos datos en el mismo orden, en vez
+ * de una tabla que obliga a desplazarse de lado. Debajo de los datos del catálogo, qué tiene a favor y en contra
+ * cada opción frente a las demás. Al final, una sola pregunta («¿qué te importa más?») para ordenar la decisión.
  */
 @Component({
   selector: 'cr-comparison',
   template: `
     @let c = data();
-    <div class="w-full">
-      <div class="overflow-x-auto rounded-2xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-        <table class="w-full min-w-[420px] border-collapse text-sm">
-          <thead>
-            <tr>
-              <th class="p-2"></th>
-              @for (col of c.columnas; track col.id) {
-                <th scope="col" class="p-2 text-left" [class]="best() === col.id ? bestCls : ''">{{ col.nombre }} @if (best() === col.id) { ⭐ }</th>
-              }
-            </tr>
-          </thead>
-          <tbody>
-            <tr class="border-t border-gray-200 dark:border-gray-700">
-              <th scope="row" class="p-2 text-left font-semibold text-alta dark:text-emerald-300">✅ Ganas</th>
-              @for (col of c.columnas; track col.id) {
-                <td class="p-2 align-top" [class]="best() === col.id ? bestCls : ''">{{ gains(col).join(' · ') || '—' }}</td>
-              }
-            </tr>
-            <tr class="border-t border-gray-200 dark:border-gray-700">
-              <th scope="row" class="p-2 text-left font-semibold text-media dark:text-amber-300">⚖️ Sacrificas</th>
-              @for (col of c.columnas; track col.id) {
-                <td class="p-2 align-top" [class]="best() === col.id ? bestCls : ''">{{ costs(col).join(' · ') || 'Nada frente a las otras' }}</td>
-              }
-            </tr>
-          </tbody>
-        </table>
-      </div>
+    <section class="w-full" aria-label="Comparación de tus opciones">
+      <ul class="grid gap-3 sm:grid-cols-2">
+        @for (col of c.columnas; track col.id; let i = $index) {
+          <li>
+            <article class="card h-full" [class.ring-2]="best() === col.id" [class.ring-brand-600]="best() === col.id"
+                     [attr.aria-labelledby]="'cmp-' + col.id">
+              <p class="text-xs font-semibold uppercase tracking-wide muted">Opción {{ i + 1 }}@if (col.tipo) { · {{ col.tipo }} }</p>
+              <h3 [id]="'cmp-' + col.id" class="mt-0.5 font-bold leading-snug">
+                {{ col.nombre }}@if (best() === col.id) { <span class="sr-only">(la que mejor se ajusta a tu prioridad)</span> ⭐ }
+              </h3>
 
-      <details class="mt-2 rounded-2xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
-        <summary class="cursor-pointer text-sm font-semibold">Ver los datos lado a lado</summary>
-        <div class="mt-2 overflow-x-auto">
-          <table class="w-full min-w-[480px] border-collapse text-sm">
-            <tbody>
-              @for (row of rows; track row.label) {
-                <tr class="border-t border-gray-200 first:border-t-0 dark:border-gray-700">
-                  <th scope="row" class="whitespace-nowrap p-2 text-left font-semibold muted">{{ row.label }}</th>
-                  @for (col of c.columnas; track col.id) {
-                    <td class="p-2 align-top">{{ row.fn(col) }}</td>
-                  }
-                </tr>
+              <dl class="mt-2 divide-y divide-gray-200 text-sm dark:divide-gray-700">
+                @for (row of rows; track row.label) {
+                  <div class="flex justify-between gap-3 py-1.5">
+                    <dt class="muted">{{ row.label }}</dt>
+                    <dd class="text-right font-semibold">{{ row.fn(col) }}</dd>
+                  </div>
+                }
+              </dl>
+              @if (col.salidas.length) {
+                <p class="mt-2 text-sm"><span class="muted">Posibles trabajos:</span> {{ col.salidas.join(', ') }}</p>
               }
-            </tbody>
-          </table>
-        </div>
-      </details>
 
-      <div class="card mt-2">
-        <p class="font-semibold">¿Qué te pesa más al decidir?</p>
-        <div class="mt-2 flex flex-wrap gap-2">
+              <div class="mt-3 grid gap-2 text-sm">
+                <div class="rounded-lg bg-alta-bg p-2 dark:bg-emerald-950/60">
+                  <p class="font-semibold text-alta dark:text-emerald-300">A favor frente a las demás</p>
+                  <p>{{ gains(col).join(' · ') || 'Nada destacado frente a las otras' }}</p>
+                </div>
+                <div class="rounded-lg bg-media-bg p-2 dark:bg-amber-950/50">
+                  <p class="font-semibold text-media dark:text-amber-300">En contra frente a las demás</p>
+                  <p>{{ costs(col).join(' · ') || 'Nada destacado frente a las otras' }}</p>
+                </div>
+              </div>
+            </article>
+          </li>
+        }
+      </ul>
+      <p class="mt-2 text-xs muted">
+        Datos referenciales del catálogo; pueden variar según la institución. «Coincidencias» es una orientación de
+        PathFinder según lo que contaste, no una medición exacta.
+      </p>
+
+      <div class="card mt-3">
+        <p class="font-semibold" id="cmp-prio">¿Qué te importa más al decidir?</p>
+        <p class="text-sm muted">Elige una y te digo cuál de tus opciones se ajusta mejor según los datos del catálogo.</p>
+        <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap" role="group" aria-labelledby="cmp-prio">
           @for (o of options; track o.id) {
-            <button type="button" class="btn" [class.btn-primary]="chosen() === o.id" (click)="choose(o.id, o.label)">{{ o.label }}</button>
+            <button type="button" class="btn" [class.btn-primary]="chosen() === o.id" [attr.aria-pressed]="chosen() === o.id"
+                    (click)="choose(o.id, o.label)">{{ o.label }}</button>
           }
         </div>
         @if (c.ajuste?.mejor; as m) {
-          <p class="mt-2 text-sm">⭐ Con esa prioridad, <strong>{{ m.nombre }}</strong> es el que mejor se ajusta. Puedes cambiarla cuando quieras.</p>
+          <p class="mt-2 text-sm">⭐ Con esa prioridad, la que mejor se ajusta es <strong>{{ m.nombre }}</strong>. Puedes cambiar de prioridad cuando quieras.</p>
         }
       </div>
-    </div>
+    </section>
   `,
 })
 export class ComparisonComponent {
   readonly data = input.required<Comparison>();
   readonly send = output<SendRequest>();
-  protected readonly bestCls = 'bg-alta-bg dark:bg-emerald-950/60';
   protected readonly options: { id: Prio; label: string }[] = [
     { id: 'duracion', label: '⏱️ Terminar rápido' },
     { id: 'costo', label: '💰 Pagar menos' },
@@ -89,40 +88,46 @@ export class ComparisonComponent {
     return (Object.entries(p).sort((a, b) => b[1] - a[1])[0]?.[0] as Prio) ?? null;
   });
 
+  protected readonly rows: { label: string; fn: (c: ComparisonColumn) => string }[] = [
+    { label: 'Duración', fn: (c) => years(c.duracion_anios) },
+    { label: 'Pensión al mes', fn: (c) => (c.pension_min !== undefined ? pension(c.pension_min, c.pension_max) : c.costo) },
+    { label: 'Opción pública', fn: (c) => (c.opcion_publica === 'Sí' || c.opcion_publica === 'No' ? c.opcion_publica : 'Dato no disponible') },
+    { label: 'Examen de admisión', fn: (c) => c.examen_admision || 'Dato no disponible' },
+    { label: 'Coincidencias', fn: (c) => levelOf(c.compatibilidad).label },
+  ];
+
+  /** Mínimo, máximo y si hay diferencias reales (ignorando datos faltantes). */
   private stat(fn: (c: ComparisonColumn) => number | null | undefined) {
     const vals = this.data().columnas.map(fn).filter((v): v is number => v !== null && v !== undefined);
     return { min: Math.min(...vals), max: Math.max(...vals), differ: new Set(vals).size > 1 };
   }
 
+  private readonly stats = computed(() => ({
+    cost: this.stat((c) => c.pension_min),
+    dur: this.stat((c) => c.duracion_anios),
+    lvl: this.stat((c) => LEVEL_RANK[c.compatibilidad]),
+  }));
+
   protected gains(col: ComparisonColumn): string[] {
-    const cost = this.stat((c) => c.pension_min), dur = this.stat((c) => c.duracion_anios), sc = this.stat((c) => c.score);
+    const { cost, dur, lvl } = this.stats();
     const out: string[] = [];
-    if (cost.differ && col.pension_min === cost.min) out.push('Es la más barata');
+    if (cost.differ && col.pension_min === cost.min) out.push(col.pension_min === 0 ? 'Tiene opción sin pensión' : 'Pensión más baja');
     if (dur.differ && col.duracion_anios === dur.min) out.push('Terminas antes');
-    if (sc.differ && col.score === sc.max) out.push('Es la más afín a ti');
-    if (col.opcion_publica === 'Sí') out.push('Tiene opción pública');
+    if (lvl.differ && LEVEL_RANK[col.compatibilidad] === lvl.max) out.push('Tiene más coincidencias con lo que contaste');
     return out;
   }
 
   protected costs(col: ComparisonColumn): string[] {
-    const cost = this.stat((c) => c.pension_min), dur = this.stat((c) => c.duracion_anios), sc = this.stat((c) => c.score);
+    const { cost, dur, lvl } = this.stats();
     const out: string[] = [];
-    if (cost.differ && col.pension_min === cost.max) out.push('Es la más cara');
+    if (cost.differ && col.pension_min === cost.max) out.push('Pensión más alta');
     if (dur.differ && col.duracion_anios === dur.max) out.push('Dura más');
-    if (sc.differ && col.score === sc.min) out.push('Se parece menos a lo que contaste');
+    if (lvl.differ && LEVEL_RANK[col.compatibilidad] === lvl.min) out.push('Tiene menos coincidencias con lo que contaste');
     return out;
   }
 
-  protected readonly rows: { label: string; fn: (c: ComparisonColumn) => string }[] = [
-    { label: 'Tipo', fn: (c) => c.tipo || '—' },
-    { label: 'Duración', fn: (c) => `${c.duracion_anios ?? '—'} años` },
-    { label: 'Costo/mes', fn: (c) => c.costo },
-    { label: 'Afinidad', fn: (c) => levelOf(c.compatibilidad).label },
-    { label: 'Salidas', fn: (c) => (c.salidas || []).join(', ') || '—' },
-  ];
-
   choose(id: Prio, label: string): void {
     const value = { costo: 2, duracion: 2, compatibilidad: 2, [id]: 5 };
-    this.send.emit({ action: 'priorities', value, echo: `Lo que más me pesa: ${label.replace(/^\S+\s/, '').toLowerCase()}` });
+    this.send.emit({ action: 'priorities', value, echo: `Lo que más me importa: ${label.replace(/^\S+\s/, '').toLowerCase()}` });
   }
 }

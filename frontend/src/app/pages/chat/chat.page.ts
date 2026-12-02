@@ -17,8 +17,8 @@ import { SobremesaComponent } from '../../components/sobremesa.component';
 import { isDemoMode } from '../../core/format';
 
 /**
- * Conversación de PathFinder en 4 actos: me escucha → me descubro → exploro caminos → converso en casa.
- * Por voz (principal) o texto.
+ * Conversación de PathFinder en 4 actos: me escucha → me descubro → exploro opciones → converso en casa.
+ * Por voz (la persona decide cuándo terminó y revisa el texto antes de enviarlo) o por texto.
  */
 @Component({
   selector: 'cr-chat-page',
@@ -33,7 +33,13 @@ import { isDemoMode } from '../../core/format';
       <div class="border-b border-gray-200 bg-white px-4 pb-3 pt-2 dark:border-gray-800 dark:bg-gray-900">
         <div class="relative">
           <div class="[&_p]:truncate [&_p]:pr-28"><cr-progress-steps [progress]="s.progress()" /></div>
-          <div class="absolute -top-2.5 right-0 flex">
+          <div class="absolute -top-2.5 right-0 flex items-center">
+            @if (s.modo(); as modo) {
+              <span class="mr-1 hidden rounded-full px-2 py-0.5 text-xs sm:inline"
+                    [class]="modo === 'ia' ? 'bg-brand-50 text-brand-700 dark:bg-gray-800 dark:text-brand-300' : 'bg-media-bg text-ink dark:bg-amber-950 dark:text-amber-100'"
+                    [title]="modo === 'ia' ? 'Gemini te está acompañando: entiende lo que cuentas y te responde' : 'La IA no está disponible: sigo en modo básico sin perder tu progreso'"
+                    role="status">{{ modo === 'ia' ? '✨ IA' : 'Modo básico' }}</span>
+            }
             @if (v.canSpeak) {
               <button type="button" class="min-h-11 min-w-11 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-800"
                       (click)="v.toggleSpeak()" [attr.aria-pressed]="v.speakReplies()"
@@ -74,9 +80,7 @@ import { isDemoMode } from '../../core/format';
               @if (m.text) {
                 <div class="md max-w-[88%] self-start rounded-2xl rounded-bl-sm border border-gray-200 bg-white px-4 py-2.5 shadow-sm dark:border-gray-700 dark:bg-gray-900">
                   <div [innerHTML]="m.text | markdown"></div>
-                  @if (demo && m.ia) { <span class="mt-1.5 block text-xs opacity-70" title="Esta respuesta la redactó Gemini con los datos de tus carreras">✨ Respondido con Gemini</span> }
-                  @if (demo && m.ia_analisis) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini interpretó lo que contaste para descubrir señales">✨ Gemini interpretó tu respuesta</span> }
-                  @if (demo && m.ia_pregunta) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini eligió esta pregunta entre las candidatas del motor y la adaptó a lo que dijiste">✨ Pregunta elegida por Gemini</span> }
+                  @if (demo && m.ia) { <span class="mt-1.5 block text-xs opacity-70" title="Gemini interpretó lo que contaste y redactó esta respuesta con los datos cargados">✨ Gemini</span> }
                 </div>
               }
               @if (m.payload; as p) {
@@ -110,45 +114,102 @@ import { isDemoMode } from '../../core/format';
           }
         }
         @if (s.busy()) {
-          <div class="flex gap-1 self-start rounded-2xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900" role="status">
-            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400"></span>
-            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.15s]"></span>
-            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.3s]"></span>
-            <span class="sr-only">PathFinder está escribiendo…</span>
+          <div class="flex items-center gap-1 self-start rounded-2xl border border-gray-200 bg-white px-4 py-3 dark:border-gray-700 dark:bg-gray-900" role="status">
+            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400" aria-hidden="true"></span>
+            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.15s]" aria-hidden="true"></span>
+            <span class="cr-dot h-2 w-2 rounded-full bg-brand-400 [animation-delay:.3s]" aria-hidden="true"></span>
+            <span class="ml-2 text-xs muted">PathFinder está pensando…</span>
           </div>
         }
       </div>
 
-      <!-- hablar (principal) o escribir -->
-      @if (v.error(); as verr) {
-        <p class="mx-4 mb-1 rounded-lg bg-media-bg px-3 py-1.5 text-sm text-ink dark:bg-amber-950 dark:text-amber-100" role="status">{{ verr }}</p>
-      }
-      <form class="flex items-center gap-2 border-t border-gray-200 bg-white px-4 py-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] dark:border-gray-800 dark:bg-gray-900"
-            (ngSubmit)="submit()" autocomplete="off">
-        @if (v.canListen) {
-          <button type="button" class="grid h-12 w-12 shrink-0 place-items-center rounded-full text-xl text-white shadow transition"
-                  [class]="v.listening() ? 'animate-pulse bg-red-600' : 'bg-brand-600 hover:bg-brand-700 dark:bg-brand-400 dark:text-gray-950'"
-                  (click)="toggleMic()" [disabled]="s.busy()"
-                  [attr.aria-pressed]="v.listening()" [attr.aria-label]="v.listening() ? 'Terminar de hablar' : 'Hablar'"
-                  [title]="v.listening() ? 'Toca para terminar' : 'Toca y cuéntame con tu voz'">{{ v.listening() ? '■' : '🎙️' }}</button>
+      <!-- hablar (principal) o escribir: la persona decide cuándo terminó; nada se envía sin su confirmación -->
+      <div class="border-t border-gray-200 bg-white px-4 py-3 pb-[calc(.75rem+env(safe-area-inset-bottom))] dark:border-gray-800 dark:bg-gray-900">
+        @if (v.active()) {
+          <section aria-labelledby="rec-estado">
+            <div class="flex items-center justify-between gap-2">
+              <p id="rec-estado" class="flex items-center gap-2 font-semibold" role="status">
+                @if (v.listening()) {
+                  <span class="h-3 w-3 animate-pulse rounded-full bg-red-600" aria-hidden="true"></span> Grabando
+                } @else {
+                  Procesando lo que dijiste…
+                }
+              </p>
+              <p class="text-sm tabular-nums muted">
+                <span class="sr-only">Tiempo grabado: </span>{{ clock(v.elapsed()) }} <span aria-hidden="true">/</span><span class="sr-only">de un máximo de</span> {{ clock(v.maxSeconds) }}
+              </p>
+            </div>
+            <p class="mt-0.5 text-sm muted">Tómate tu tiempo: las pausas no cortan la grabación. Cuando acabes, toca «Terminé» y podrás revisar el texto antes de enviarlo.</p>
+            <p class="mt-2 max-h-28 overflow-y-auto rounded-lg bg-surface-bg p-2 dark:bg-gray-800" aria-label="Lo que voy entendiendo">{{ v.transcript() || 'Te escucho…' }}</p>
+            <div class="mt-2 flex gap-2">
+              <button #finishBtn type="button" class="btn btn-primary flex-1" (click)="v.finish()" [disabled]="!v.listening()">✓ Terminé</button>
+              <button type="button" class="btn" (click)="v.cancel()">Cancelar</button>
+            </div>
+          </section>
+        } @else {
+          @if (v.error(); as verr) {
+            <div class="mb-2 rounded-lg bg-media-bg p-3 text-sm text-ink dark:bg-amber-950 dark:text-amber-100" role="alert">
+              <p>{{ verr }}</p>
+              <div class="mt-2 flex flex-wrap gap-2">
+                @if (v.errorKind() !== 'unsupported') {
+                  <button type="button" class="btn" (click)="startMic()" [disabled]="s.busy()">🎙️ Intentar de nuevo</button>
+                }
+                <button type="button" class="btn" (click)="writeInstead()">⌨️ Escribir mi respuesta</button>
+              </div>
+            </div>
+          } @else if (v.notice(); as note) {
+            <div class="mb-2 flex items-start justify-between gap-2 rounded-lg bg-brand-50 p-2 text-sm dark:bg-gray-800" role="status">
+              <span>{{ note }}</span>
+              <button type="button" class="min-h-11 min-w-11 shrink-0 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-700"
+                      (click)="v.dismiss()" aria-label="Cerrar aviso">✕</button>
+            </div>
+          }
+          @if (reviewing()) {
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm" role="status">
+              <span>Revisa el texto de tu grabación: puedes corregirlo y luego tocar «Enviar».</span>
+              <button type="button" class="btn" (click)="rerecord()" [disabled]="s.busy()">Borrar y grabar de nuevo</button>
+            </div>
+          }
+          <form class="flex items-end gap-2" (ngSubmit)="submit()" autocomplete="off">
+            @if (v.canListen) {
+              <button type="button" class="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand-600 text-xl text-white shadow transition hover:bg-brand-700 dark:bg-brand-400 dark:text-gray-950"
+                      (click)="startMic()" [disabled]="s.busy()"
+                      [attr.aria-label]="reviewing() ? 'Grabar otra parte de tu respuesta' : 'Grabar tu respuesta con la voz'"
+                      [title]="reviewing() ? 'Grabar otra parte' : 'Grabar tu respuesta con la voz'">🎙️</button>
+            }
+            <label for="msg" class="sr-only">{{ reviewing() ? 'Revisa y corrige tu respuesta' : 'Escribe tu mensaje' }}</label>
+            @if (reviewing()) {
+              <textarea #input id="msg" name="msg" rows="3" [ngModel]="draft()" (ngModelChange)="draft.set($event)" [disabled]="s.busy()"
+                        class="min-h-11 min-w-0 flex-1 rounded-2xl border-gray-300 bg-surface-bg px-4 py-2 dark:border-gray-600 dark:bg-gray-800"></textarea>
+            } @else {
+              <input #input id="msg" name="msg" [ngModel]="draft()" (ngModelChange)="draft.set($event)" [maxlength]="v.maxChars" [disabled]="s.busy()"
+                     [placeholder]="v.canListen ? 'Graba 🎙️ o escribe aquí…' : 'Escribe aquí…'"
+                     class="min-h-11 min-w-0 flex-1 rounded-full border-gray-300 bg-surface-bg px-4 dark:border-gray-600 dark:bg-gray-800" />
+            }
+            <button type="submit" class="btn btn-primary" [disabled]="s.busy() || !draft().trim() || tooLong()">Enviar</button>
+          </form>
+          @if (tooLong()) {
+            <p class="mt-1 text-sm text-baja dark:text-red-300" role="status">
+              Tu respuesta tiene {{ draft().length }} caracteres y el máximo es {{ v.maxChars }}. Acórtala un poco o envía una parte ahora y el resto después.
+            </p>
+          }
         }
-        <label for="msg" class="sr-only">Escribe tu mensaje</label>
-        <input #input id="msg" name="msg" [(ngModel)]="draft" maxlength="1000" [disabled]="s.busy() || v.listening()"
-               [placeholder]="v.listening() ? (v.interim() || 'Te escucho…') : (v.canListen ? 'Habla 🎙️ o escribe aquí…' : 'Escribe aquí…')"
-               class="min-h-11 min-w-0 flex-1 rounded-full border-gray-300 bg-surface-bg px-4 dark:border-gray-600 dark:bg-gray-800" />
-        <button type="submit" class="btn btn-primary" [disabled]="s.busy() || !draft.trim()">Enviar</button>
-      </form>
+      </div>
     </div>
   `,
 })
 export class ChatPage {
   protected readonly s = inject(SessionService);
   protected readonly v = inject(VoiceService);
-  protected draft = '';
+  protected readonly draft = signal('');
+  /** El texto del cuadro viene de una grabación y se está revisando antes de enviarlo. */
+  protected readonly reviewing = signal(false);
+  protected readonly tooLong = computed(() => this.draft().length > this.v.maxChars);
   /** ?demo=1 muestra cuándo intervino Gemini (útil ante el jurado, ruido para el estudiante). */
   protected readonly demo = isDemoMode();
   private readonly scroller = viewChild.required<ElementRef<HTMLElement>>('scroller');
-  private readonly input = viewChild.required<ElementRef<HTMLInputElement>>('input');
+  private readonly input = viewChild<ElementRef<HTMLInputElement | HTMLTextAreaElement>>('input');
+  private readonly finishBtn = viewChild<ElementRef<HTMLButtonElement>>('finishBtn');
   protected readonly showSignals = computed(() => {
     const step = this.s.progress()?.step ?? 1;
     return !!this.s.senales()?.length && step >= 2 && step <= 3;
@@ -169,15 +230,31 @@ export class ChatPage {
     // devuelve el foco al campo de texto al terminar cada turno
     effect(() => {
       const busy = this.s.busy();
-      if (this.wasBusy() && !busy) setTimeout(() => this.input().nativeElement.focus());
+      if (this.wasBusy() && !busy) this.focusInput();
       this.wasBusy.set(busy);
+    });
+    // al empezar a grabar, el foco va a «Terminé» (teclado y lector de pantalla saben cómo terminar)
+    effect(() => {
+      const btn = this.finishBtn();
+      if (btn && this.v.listening()) untracked(() => setTimeout(() => btn.nativeElement.focus()));
+    });
+    // la grabación terminada pasa al cuadro de texto para revisarla: nunca se envía sola
+    effect(() => {
+      if (this.v.status() !== 'review') return;
+      untracked(() => {
+        const text = this.v.take();
+        if (!text) return;
+        this.draft.update((d) => `${d.trim()} ${text}`.trim());
+        this.reviewing.set(true);
+        this.focusInput();
+      });
     });
     // si el estudiante habló por voz, PathFinder le responde en voz alta
     effect(() => {
       const batch = this.s.lastBatch();
       untracked(() => this.v.speak(batch.map((m) => [m.text ?? '', ...this.spokenMoments(m)].join('. ')).filter(Boolean).join('. ')));
     });
-    afterNextRender(() => this.input().nativeElement.focus());
+    afterNextRender(() => this.focusInput());
   }
 
   /** El momento WOW también se escucha: «Cuando organicé el campeonato… Ahí vi liderazgo y organización». */
@@ -186,21 +263,47 @@ export class ChatPage {
     return (m.payload.data as Discovery).momentos.map((x) => `${x.titulo}. Ahí vi ${x.senales.join(', ')}`);
   }
 
-  toggleMic(): void {
-    if (this.v.listening()) { this.v.stop(); return; }
-    this.v.listen((text) => this.go({ message: text }));
+  private focusInput(): void {
+    setTimeout(() => this.input()?.nativeElement.focus());
+  }
+
+  protected clock(sec: number): string {
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }
+
+  startMic(): void {
+    if (this.s.busy()) return;
+    this.v.start();
+  }
+
+  rerecord(): void {
+    this.draft.set('');
+    this.reviewing.set(false);
+    this.startMic();
+  }
+
+  writeInstead(): void {
+    this.v.dismiss();
+    this.focusInput();
   }
 
   go(req: SendRequest): void { void this.s.send(req); }
 
   submit(): void {
-    const t = this.draft.trim();
-    if (!t) return;
-    this.draft = '';
+    const t = this.draft().trim();
+    if (!t || this.tooLong() || this.s.busy()) return;
+    if (this.reviewing()) this.v.speakReplies.set(true); // habló por voz: le respondo en voz alta
+    this.draft.set('');
+    this.reviewing.set(false);
+    this.v.dismiss();
     this.go({ message: t });
   }
 
   restart(): void {
-    if (confirm('¿Empezar de nuevo? Se borrará tu conversación de este dispositivo.')) this.s.restart();
+    if (!confirm('¿Empezar de nuevo? Se borrará tu conversación de este dispositivo.')) return;
+    this.v.cancel();
+    this.draft.set('');
+    this.reviewing.set(false);
+    this.s.restart();
   }
 }

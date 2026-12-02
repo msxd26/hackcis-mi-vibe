@@ -6,6 +6,7 @@
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
+    "test": "node --test tests/",
     "watch": "ng build --watch --configuration development"
   },
   "engines": {

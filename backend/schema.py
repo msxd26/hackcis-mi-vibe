@@ -81,12 +81,17 @@ CURSOS = ["Matemática", "Comunicación", "Ciencia y Tecnología", "Ciencias Soc
 CONFIG_FIELDS = [
     {"key": "llm_enabled", "label": "Usar IA (Gemini) para conversar", "type": "choice",
      "options": ["Sí", "No"], "default": "No",
-     "help": "La IA escucha, interpreta, elige la siguiente pregunta y explica. Sin IA todo funciona con "
-             "reglas. Los caminos compatibles siempre los calcula el motor determinista con el CSV."},
+     "help": "Gemini guía toda la conversación: escucha, interpreta, decide qué preguntar, recomienda y "
+             "explica, siempre con las carreras cargadas (nunca inventa). Si Gemini falla o tarda, el chat sigue "
+             "en modo básico por reglas sin perder el progreso."},
     {"key": "gemini_api_key", "label": "API key de Gemini", "type": "secret", "default": "",
      "help": "Se guarda en el servidor; nunca se envía al navegador."},
     {"key": "gemini_model", "label": "Modelo de Gemini", "type": "text", "default": "",
      "help": "Elígelo de la lista (se cargan los modelos de tu cuenta). Recomendado: gemini-3.8-flash."},
+    {"key": "gemini_model_respaldo", "label": "Modelo de respaldo (rápido)", "type": "text",
+     "default": "gemini-flash-lite-latest",
+     "help": "Si el modelo principal falla o tarda, se intenta este (más rápido, ~1 s) antes de pasar al modo "
+             "básico. Déjalo vacío para no usar respaldo."},
     {"key": "budget_filter_mode", "label": "Filtro de presupuesto contra", "type": "choice",
      "options": ["min", "max"], "default": "min",
      "help": "min: pensión mínima ≤ presupuesto (recomendado). max: pensión máxima ≤ presupuesto."},
@@ -94,7 +99,7 @@ CONFIG_FIELDS = [
     {"key": "umbral_media", "label": "Umbral compatibilidad media (0-100)", "type": "number", "default": 30},
     {"key": "num_recomendaciones", "label": "Cantidad de caminos compatibles", "type": "number", "default": 3},
     {"key": "edad_min", "label": "Edad mínima", "type": "number", "default": 15},
-    {"key": "edad_max", "label": "Edad máxima", "type": "number", "default": 17},
+    {"key": "edad_max", "label": "Edad máxima", "type": "number", "default": 20},
     {"key": "session_timeout_min", "label": "Minutos de inactividad antes de expirar", "type": "number",
      "default": 30},
     {"key": "texto_bienvenida", "label": "Texto de bienvenida (opcional)", "type": "longtext", "default": "",

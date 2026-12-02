@@ -1,136 +1,73 @@
-"""Gemini simulado con un servidor HTTP local (sin red ni API key real)."""
-import json
-import threading
+"""Prueba de conexión de /admin y mensajes de error legibles (modelos falsos, sin red)."""
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-import chatbot_engine as bot
 import llm
+from pathfinder.agent import model
 
 
-class FakeGemini:
-    def __init__(self):
-        self.delay, self.text, self.status, self.calls = 0.0, "{}", 200, 0
-        fake = self
-
-        class H(BaseHTTPRequestHandler):
-            def do_POST(self):
-                self.rfile.read(int(self.headers["Content-Length"]))
-                fake.calls += 1
-                time.sleep(fake.delay)
-                body = json.dumps({"candidates": [{"content": {"parts": [{"text": fake.text}]}}]}).encode()
-                try:
-                    self.send_response(fake.status)
-                    self.send_header("Content-Type", "application/json")
-                    self.end_headers()
-                    self.wfile.write(body)
-                except OSError:
-                    pass  # el cliente ya cortó por timeout
-
-            def log_message(self, *a):
-                pass
-
-        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
-
-
-@pytest.fixture
-def gemini(monkeypatch):
-    g = FakeGemini()
-    monkeypatch.setattr(llm, "URL", f"http://127.0.0.1:{g.srv.server_port}/{{model}}")
-    yield g
-    g.srv.shutdown()
+class Msg:
+    def __init__(self, content):
+        self.content = content
 
 
 @pytest.fixture
 def ia_cfg(cfg):
-    cfg.update(llm_enabled="Sí", gemini_api_key="fake-test-key", gemini_model="gemini-test")
+    cfg.update(llm_enabled="Sí", gemini_api_key="fake-test-key", gemini_model="gemini-3.8-flash")
     return cfg
 
 
-def to_explore(ctx):
-    r = bot.handle(None, action="init", ctx=ctx)
-    for kw in (dict(action="start"), dict(message="Me llamo Ana"), dict(message="16")):
-        r = bot.handle(r["state"], ctx=ctx, **kw)
-    assert r["state"]["phase"] == "explore"
-    return r
+def fake_chat(behavior):
+    class Chat:
+        def invoke(self, messages):
+            return behavior()
+    return lambda *a: Chat()
 
 
-def answer(r, ctx, text="me gusta dibujar y crear cosas en la computadora"):
-    with llm.turn_budget():
-        t = time.monotonic()
-        out = bot.handle(r["state"], ctx=ctx, message=text)
-        return out, time.monotonic() - t
+def raise_(exc):
+    raise exc
 
 
-def test_valid_gemini_response_is_used(gemini, ia_cfg, carreras):
-    gemini.text = json.dumps({"areas": [], "keywords": ["dibujar"], "fortalezas": [], "valores": [],
-                              "momento": "", "no_sabe": False})
-    ctx = {"cfg": ia_cfg, "carreras": carreras, "perfiles": []}
-    r, _ = answer(to_explore(ctx), ctx)
-    assert gemini.calls >= 1 and r["state"]["answers"]  # interpretó la respuesta y siguió
-    assert llm.LAST["ok"] is True
+def test_connection_ok(ia_cfg, monkeypatch):
+    monkeypatch.setattr(model, "_chat", fake_chat(lambda: Msg("listo")))
+    res = llm.test_connection(ia_cfg)
+    assert res["ok"] is True and res["respuesta"] == "listo" and res["segundos"] is not None
 
 
-def test_disabled_never_calls_gemini(gemini, cfg, carreras):
-    ctx = {"cfg": cfg, "carreras": carreras, "perfiles": []}
-    r, _ = answer(to_explore(ctx), ctx)
-    assert gemini.calls == 0 and r["messages"]
+def test_connection_quota_error_is_explained(ia_cfg, monkeypatch):
+    monkeypatch.setattr(model, "_chat", fake_chat(lambda: raise_(RuntimeError("429 RESOURCE_EXHAUSTED. quota"))))
+    res = llm.test_connection(ia_cfg)
+    assert res["ok"] is False and "429" in res["detalle"] and "cuota" in res["detalle"]
 
 
-def test_slow_gemini_turn_fits_frontend_timeout(gemini, ia_cfg, carreras, monkeypatch):
-    """Causa raíz: 2 llamadas seguidas (interpretar + elegir pregunta) sumaban más que los 20 s del frontend."""
-    monkeypatch.setattr(llm, "CALL_TIMEOUT", 0.6)
-    monkeypatch.setattr(llm, "TURN_BUDGET", 1.0)
-    monkeypatch.setattr(llm, "MIN_CALL_TIME", 0.2)
-    gemini.delay = 3
-    ctx = {"cfg": ia_cfg, "carreras": carreras, "perfiles": []}
-    r = to_explore(ctx)
-    with llm.turn_budget(1.0):
-        t = time.monotonic()
-        r2 = bot.handle(r["state"], ctx=ctx, message="me gusta dibujar y crear cosas en la computadora")
-        took = time.monotonic() - t
-    assert took < 1.5 and gemini.calls == 1  # tras vencer una llamada, no espera la segunda
-    assert r2["state"]["phase"] == "explore" and r2["messages"][-1]["text"].endswith("?")  # siguió con reglas
-    assert "tardó" in llm.LAST["detalle"]
-    r3 = bot.handle(r2["state"], ctx={**ctx, "cfg": {**ia_cfg, "llm_enabled": "No"}}, message="diseñar logos")
-    assert r3["state"]["turn"] == r2["state"]["turn"] + 1  # puede continuar al siguiente paso
+def test_connection_timeout_is_finite(ia_cfg, monkeypatch):
+    monkeypatch.setattr(model, "CALL_TIMEOUT", 0.4)
+    monkeypatch.setattr(model, "MIN_ATTEMPT_TIME", 0.1)
+    monkeypatch.setattr(model, "_chat", fake_chat(lambda: time.sleep(2) or Msg("tarde")))
+    t = time.monotonic()
+    res = llm.test_connection(ia_cfg)
+    assert res["ok"] is False and "tardó" in res["detalle"] and time.monotonic() - t < 1.5
 
 
-def test_budget_caps_total_time_across_calls(gemini, ia_cfg, monkeypatch):
-    monkeypatch.setattr(llm, "MIN_CALL_TIME", 0.2)
-    gemini.delay = 0.5
-    with llm.turn_budget(0.8):
-        t = time.monotonic()
-        assert llm._call(ia_cfg, "x", want_json=False) is not None
-        assert llm._call(ia_cfg, "x", want_json=False) is None  # quedaban ~0.3 s: corta a tiempo
-        assert llm._call(ia_cfg, "x", want_json=False) is None  # presupuesto agotado: ni lo intenta
-        assert time.monotonic() - t < 1.2
-    assert gemini.calls == 2
+def test_connection_invalid_config(ia_cfg):
+    assert "Falta" in llm.test_connection({**ia_cfg, "gemini_api_key": ""})["detalle"]
+    assert "inválido" in llm.test_connection({**ia_cfg, "gemini_model": "gemini 3"})["detalle"]
 
 
-@pytest.mark.parametrize("text", ["no es json", json.dumps({"areas": None, "keywords": "dibujo"}),
-                                  json.dumps(["lista"])])
-def test_invalid_gemini_response_falls_back(gemini, ia_cfg, carreras, text):
-    gemini.text = text
-    ctx = {"cfg": ia_cfg, "carreras": carreras, "perfiles": []}
-    r, _ = answer(to_explore(ctx), ctx)
-    assert r["state"]["phase"] == "explore" and r["messages"][-1]["text"].endswith("?")
+def test_connection_warns_when_ai_is_off(ia_cfg, monkeypatch):
+    monkeypatch.setattr(model, "_chat", fake_chat(lambda: Msg("listo")))
+    assert "aviso" in llm.test_connection({**ia_cfg, "llm_enabled": "No"})
 
 
-def test_provider_error_falls_back(gemini, ia_cfg, carreras):
-    gemini.status = 429
-    ctx = {"cfg": ia_cfg, "carreras": carreras, "perfiles": []}
-    r, _ = answer(to_explore(ctx), ctx)
-    assert r["messages"] and llm.LAST["ok"] is False and "429" in llm.LAST["detalle"]
+@pytest.mark.parametrize("text,expected", [("404 NOT_FOUND models/x", "no existe"),
+                                           ("400 API key not valid. API_KEY_INVALID", "API key"),
+                                           ("504 DEADLINE_EXCEEDED", "a tiempo")])
+def test_errors_are_readable_and_never_leak_the_key(text, expected):
+    msg = llm.explain(RuntimeError(text))
+    assert expected in msg and "fake-test-key" not in msg
 
 
-def test_api_chat_uses_turn_budget(data_dir, monkeypatch):
-    import app as app_module
-    seen = []
-    monkeypatch.setattr(bot, "handle", lambda *a, **k: seen.append(llm._deadline.get()) or {"ok": True})
-    r = app_module.app.test_client().post("/api/chat", json={"action": "init"})
-    assert r.status_code == 200 and seen[0] is not None
-    assert llm._deadline.get() is None
+def test_enabled_requires_key_model_and_switch(cfg):
+    assert not llm.enabled(cfg)
+    assert llm.enabled({**cfg, "llm_enabled": "Sí", "gemini_api_key": "k", "gemini_model": "m"})

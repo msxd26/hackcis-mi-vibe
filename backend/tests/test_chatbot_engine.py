@@ -1,3 +1,5 @@
+import pytest
+
 import chatbot_engine as bot
 
 
@@ -28,7 +30,9 @@ def run_sofia(ctx, answers=SOFIA):
     r = turn(r["state"], ctx, message="Me llamo Sofía")
     assert r["state"]["name"] == "Sofía"
     r = turn(r["state"], ctx, message="16")
-    assert r["state"]["phase"] == "explore" and r["progress"]["step"] == 2
+    assert r["state"]["phase"] == "ask_stage"
+    r = turn(r["state"], ctx, action="stage", value="escolar")
+    assert r["state"]["phase"] == "explore" and r["progress"]["step"] == 2 and r["state"]["etapa"] == "escolar"
     for a in answers:
         if r["state"]["phase"] != "explore":
             break
@@ -69,7 +73,7 @@ def test_full_flow(carreras, cfg):
     assert any(b["action"] == "compare" for m in r["messages"] for b in m.get("buttons", []))
 
     r = turn(r["state"], ctx, action="priorities", value={"costo": 5, "duracion": 1, "compatibilidad": 1})
-    assert "mejor ajustado" in r["messages"][0]["text"]
+    assert "mejor se ajusta" in r["messages"][0]["text"]
 
     r = share(r["state"], ctx)
     summ = _payload(r, "family_summary")
@@ -82,7 +86,21 @@ def test_age_out_of_range(carreras, cfg):
     ctx = make_ctx(carreras, cfg)
     r = turn(at("ask_age"), ctx, message="12")
     assert r["state"]["phase"] == "age_out"
-    assert "15 a 17" in r["messages"][0]["text"]
+    assert "15 a 20" in r["messages"][0]["text"]
+    r = turn(r["state"], ctx, action="age_continue")
+    assert r["state"]["phase"] == "ask_stage"
+
+
+@pytest.mark.parametrize("text,etapa", [("ya terminé el colegio", "egresado"), ("estoy en quinto", "escolar"),
+                                        ("egresé el año pasado", "egresado")])
+def test_stage_from_text(carreras, cfg, text, etapa):
+    r = turn(at("ask_stage"), make_ctx(carreras, cfg), message=text)
+    assert r["state"]["etapa"] == etapa and r["state"]["phase"] == "explore"
+
+
+def test_stage_needs_an_answer(carreras, cfg):
+    r = turn(at("ask_stage"), make_ctx(carreras, cfg), message="mmm")
+    assert r["state"]["phase"] == "ask_stage" and r["messages"][0]["buttons"]
 
 
 def test_invalid_name(carreras, cfg):
@@ -210,16 +228,11 @@ def test_student_can_finish_early_after_min_turns(carreras, cfg):
     assert turn(st, ctx, message="ya, muéstrame qué descubriste")["state"]["phase"] == "discover"
 
 
-def test_llm_choice_is_validated(carreras, cfg, monkeypatch):
-    import llm
-    ctx = make_ctx(carreras, cfg)
-    monkeypatch.setattr(llm, "next_question", lambda *a: {"id": "grupo", "text": "Me encanta que dibujes. En un trabajo en grupo, ¿qué haces tú?"})
-    r = turn(explore(), ctx, message="me gusta dibujar")
-    assert r["state"]["current_q"]["id"] == "grupo" and r["messages"][-1].get("ia_pregunta")
-    # una respuesta de la IA fuera de las candidatas se ignora y manda el motor
-    monkeypatch.setattr(llm, "next_question", lambda *a: None)
-    r = turn(explore(), ctx, message="me gusta dibujar")
-    assert r["state"]["current_q"]["id"] == "deepen:arte_diseno" and not r["messages"][-1].get("ia_pregunta")
+def test_rules_mode_deepens_without_ai(carreras, cfg):
+    """El modo básico es 100 % determinista: profundiza en lo que contó con el banco de preguntas."""
+    r = turn(explore(), make_ctx(carreras, cfg), message="me gusta dibujar")
+    assert r["state"]["current_q"]["id"] == "deepen:arte_diseno"
+    assert not any(m.get("ia") for m in r["messages"])
 
 
 def test_region_question(carreras, cfg):
@@ -240,7 +253,8 @@ def test_live_signals_grow_while_talking(carreras, cfg):
     r = turn(r["state"], ctx, action="start")
     r = turn(r["state"], ctx, message="Sofía")
     r = turn(r["state"], ctx, message="16")
-    assert r["senales"] is None
+    r = turn(r["state"], ctx, message="sigo en el colegio")
+    assert r["state"]["phase"] == "explore" and r["senales"] is None
     r = turn(r["state"], ctx, message="me gusta dibujar")
     first = len(r["senales"])
     assert first > 0

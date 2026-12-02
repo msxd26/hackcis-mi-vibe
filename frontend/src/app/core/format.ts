@@ -22,12 +22,35 @@ export function areaIcon(area?: string | null): string {
   return '🎓';
 }
 
-/** Niveles en palabras (sin porcentajes: un % alto en 3 carreras no ayuda a decidir). */
+/**
+ * Niveles en palabras, sin porcentajes: describen cuántas señales de lo que contó el estudiante coinciden con la
+ * opción. No son una medición científica ni una predicción.
+ */
 export const LEVEL: Record<Nivel, { icon: string; label: string }> = {
-  alta: { icon: '🎯', label: 'Muy compatible' },
-  media: { icon: '👍', label: 'Compatible' },
-  baja: { icon: '🔍', label: 'Para explorar' },
+  alta: { icon: '🎯', label: 'Muchas coincidencias' },
+  media: { icon: '👍', label: 'Algunas coincidencias' },
+  baja: { icon: '🔍', label: 'Pocas coincidencias' },
 };
+
+/**
+ * Pensión mensual referencial. S/ 0 significa que existe una opción pública sin pensión (no que estudiar no cueste
+ * nada: puede haber matrícula, materiales o transporte).
+ */
+export function pension(min: number | null | undefined, max: number | null | undefined): string {
+  if (min == null && max == null) return 'Dato no disponible';
+  if (min === 0 && (max == null || max === 0)) return 'S/ 0 (opción pública)';
+  if (min === 0) return `S/ 0 (pública) a ${money(max)}`;
+  return range(min, max);
+}
+
+export function years(n: number | null | undefined): string {
+  return n == null ? 'Dato no disponible' : `${n} ${n === 1 ? 'año' : 'años'}`;
+}
+
+/** «examen de admisión» → «Examen de admisión» (los requisitos del catálogo vienen en minúscula). */
+export function capitalize(s: string): string {
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+}
 
 /** Modo demo (?demo=1): muestra las etiquetas de IA que al estudiante no le aportan. */
 export function isDemoMode(): boolean {

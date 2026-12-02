@@ -15,7 +15,7 @@ import { ApiService, errorText } from '../../services/api.service';
       </div>
       <p class="mt-1.5 text-sm">{{ st.text }}</p>
       @if (config().llm_ultima.cuando; as when) {
-        <p class="mt-1 text-xs muted">Última llamada: {{ when }} · modelo <code>{{ config().llm_ultima.modelo }}</code> · {{ config().llm_ultima.uso }}</p>
+        <p class="mt-1 text-xs muted">Última llamada: {{ when }} · modelo <code>{{ config().llm_ultima.modelo }}</code> · {{ config().llm_ultima.uso }}@if (config().llm_ultima.segundos != null) { · {{ config().llm_ultima.segundos }} s }</p>
       }
       @if (result(); as r) {
         <p class="mt-2 whitespace-pre-wrap rounded-lg p-2 text-sm" [class]="r.ok ? 'bg-alta-bg text-alta' : 'bg-baja-bg text-baja'">{{ r.text }}</p>
@@ -43,10 +43,10 @@ export class GeminiCardComponent {
   protected readonly state = computed((): { cls: 'good' | 'bad' | 'unknown' | 'off'; title: string; text: string } => {
     const c = this.config();
     const last = c.llm_ultima;
-    if (!c.llm_activo) return { cls: 'off', title: 'IA apagada', text: '«Usar IA» está en No: el chatbot responde solo con reglas.' };
+    if (!c.llm_activo) return { cls: 'off', title: 'IA apagada', text: '«Usar IA» está en No: el chatbot responde en modo básico (reglas).' };
     if (!c.llm_listo) return { cls: 'bad', title: 'IA sin configurar', text: 'Falta la API key o el nombre del modelo.' };
-    if (last.ok === true) return { cls: 'good', title: 'Gemini funcionando', text: last.detalle ?? '' };
-    if (last.ok === false) return { cls: 'bad', title: 'Gemini falla — el chatbot usa reglas', text: last.detalle ?? '' };
+    if (last.ok === true) return { cls: 'good', title: 'Gemini guiando la conversación', text: last.detalle ?? '' };
+    if (last.ok === false) return { cls: 'bad', title: 'Gemini falla — el chatbot sigue en modo básico', text: last.detalle ?? '' };
     return { cls: 'unknown', title: 'Gemini sin probar', text: 'Aún no hubo llamadas desde que arrancó el servidor. Pulsa «Probar conexión».' };
   });
 

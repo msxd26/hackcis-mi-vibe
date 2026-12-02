@@ -16,6 +16,7 @@ import chatbot_engine  # noqa: E402
 import csv_loader  # noqa: E402
 import recommendation_engine as engine  # noqa: E402
 import llm  # noqa: E402
+from pathfinder import router  # noqa: E402
 import storage  # noqa: E402
 from schema import CONFIG_FIELDS, FIELDSETS  # noqa: E402
 from textutil import split_list, to_number  # noqa: E402
@@ -74,9 +75,9 @@ def chat():
     message = body.get("message")
     if message is not None and (not isinstance(message, str) or len(message) > 1000):
         return jsonify({"error": "Mensaje inválido (máx. 1000 caracteres)"}), 400
-    with llm.turn_budget():  # todas las llamadas a Gemini del turno caben bajo el timeout del frontend
-        result = chatbot_engine.handle(body.get("state"), message=message, action=body.get("action"),
-                                       value=body.get("value"), ctx=ctx())
+    # el router decide agente Gemini o modo básico; el turno cabe en el presupuesto de pathfinder/agent/model.py
+    result = router.handle(body.get("state"), message=message, action=body.get("action"),
+                           value=body.get("value"), ctx=ctx())
     return jsonify(result)
 
 
@@ -288,5 +289,8 @@ def too_large(_):
 
 
 if __name__ == "__main__":
+    import logging
+    logging.getLogger("llm").setLevel(logging.INFO)  # etapa, duración y causa de cada llamada a Gemini
+    logging.basicConfig(format="%(message)s")
     port = int(os.environ.get("PORT", 5000))
     app.run(host="0.0.0.0", port=port, debug=os.environ.get("FLASK_DEBUG") == "1")
