@@ -143,9 +143,9 @@ def concern_messages(state, concerns, ctx, text=""):
             out.append(msg(text + (f"\n\n{ex}" if ex else "")))
         elif c == "economica":
             p["preocupacion_economica"] = True
-            out.append(msg("Entiendo, el dinero es una preocupación real. Voy a priorizar opciones con pensión "
-                           "baja, públicas o con becas.",
-                           buttons=[btn("Recalcular mis caminos", "recalc")] if in_results else None))
+            out.append(msg("Entiendo, el dinero es una preocupación real. Voy a priorizar opciones públicas o con "
+                           "pensión baja.",
+                           buttons=[btn("Recalcular mis opciones", "recalc")] if in_results else None))
         elif c == "duracion":
             p["prefiere_corta"] = True
             out.append(msg("¡Buena pregunta! Hay programas técnicos más cortos (alrededor de 3 años) que también "
@@ -224,7 +224,7 @@ def _ask_question(state, ctx, last=None, prefix=None):
         state["asked"].append(chosen["id"])
     state["current_q"] = {"id": chosen["id"], "text": text}
     state["retries"] = 0
-    buttons = [btn("Ya, muéstrame lo que descubriste ✨", "finish_explore")] \
+    buttons = [FINISH_BUTTON] \
         if state.get("turn", 0) >= MIN_TURNS - 1 and state["profile"]["areas"] else None
     chips = AREA_EXAMPLES[:6] if not state["profile"]["areas"] and state.get("turn", 0) == 0 else None
     out = [msg(prefix)] if prefix else []
@@ -251,11 +251,13 @@ def _go_discover(state, ctx, prefix=None):
         return [msg("Todavía no te conozco lo suficiente para contarte algo que valga la pena 🙂. "
                     "Cuéntame una actividad que disfrutes, aunque te parezca pequeña:", chips=AREA_EXAMPLES)]
     out = [msg(prefix)] if prefix else []
-    out.append(msg(f"Esto vi en ti{', ' + state['name'] if state.get('name') else ''}. "
-                   "Antes de hablar de carreras: ¿te reconoces?",
-                   payload=data,
-                   buttons=[btn("Sí, ese soy yo", "confirm_profile"),
-                            btn("Quiero contarte algo más", "add_more")]))
+    buttons = [btn("Sí, me reconozco: ver opciones de estudio", "confirm_profile"),
+               btn("Quiero contarte algo más", "add_more")]
+    if state.get("recommendations"):
+        buttons.append(btn("Volver a mis opciones", "back_to_options"))
+    out.append(msg(f"Este es el resumen de tu perfil{', ' + state['name'] if state.get('name') else ''}: lo que "
+                   "vi en lo que me contaste. Todavía no hablamos de carreras. ¿Te reconoces?",
+                   payload=data, buttons=buttons))
     return out
 
 
@@ -279,7 +281,7 @@ def ask(state, phase, ctx, prefix=None):
         out.append(msg(f"¡Mucho gusto, {state['name']}! ¿Cuántos años tienes?"))
     elif phase == "edit":
         out.append(msg("Claro. Toca «No me representa» en lo que no encaje, o cuéntame algo más de ti.",
-                       buttons=[btn("Contarte algo más", "add_more"), btn("Volver a lo que descubrimos", "show_discovery")]))
+                       buttons=[btn("Contarte algo más", "add_more"), btn("Volver al resumen de mi perfil", "show_discovery")]))
     elif phase == "add_more":
         out.append(msg("Cuéntame algo más de ti que creas que no vimos: algo que disfrutes, que te salga bien o "
                        "que te importe.", chips=AREA_EXAMPLES[4:]))
@@ -299,7 +301,7 @@ def ask(state, phase, ctx, prefix=None):
         out.append(msg(f"Y tu siguiente paso, para que esto no se quede en ideas: **{rm['hoy'][0]}**"
                        if rm.get("hoy") else "Y para que esto no se quede en ideas, tus próximos pasos:",
                        payload={"type": "roadmap", "data": rm},
-                       buttons=[btn("Volver a mis caminos", "show_results"), btn("Empezar de nuevo", "restart")]))
+                       buttons=[btn("Volver a mis opciones", "back_to_options"), btn("Empezar de nuevo", "restart")]))
     return out
 
 
@@ -313,14 +315,15 @@ def run_recommendations(state, ctx):
                     buttons=[btn("Reintentar", "show_results")])]
     if result["status"] == "info_insuficiente":
         state["phase"] = "add_more"
-        return [msg("Aún no te conozco lo suficiente para mostrarte caminos (y no quiero darte opciones "
+        return [msg("Aún no te conozco lo suficiente para mostrarte opciones de estudio (y no quiero darte opciones "
                     "genéricas). ¿Me cuentas al menos una actividad que disfrutes? Por ejemplo:",
                     chips=AREA_EXAMPLES)]
-    intro = "Caminos donde lo que eres encaja. No son una decisión: son opciones para explorar."
+    intro = ("Estas opciones de estudio coinciden con lo que me contaste. Son para explorar: la decisión "
+             "es tuya.")
     if result["filtro_presupuesto"] is not None or result["filtro_economico"]:
-        intro += " Primero van los que se ajustan a tu presupuesto."
+        intro += " Primero van las que se ajustan a tu presupuesto."
     if result["fuera_de_presupuesto"]:
-        intro += " Alguno lo supera: revisa si tiene opción pública o becas."
+        intro += " Alguna lo supera: revisa si tiene opción pública."
     return present_recommendations(state, ctx, result["recommendations"], intro)
 
 
@@ -337,12 +340,41 @@ def present_recommendations(state, ctx, recs, intro, porque=None):
         if r["id"] in porque:
             r["porque_ia"] = True
         r["favorito"] = bool(state.get("favorito") and state["favorito"]["id"] == r["id"])
+    # se guarda también el «porque» para volver a mostrar EXACTAMENTE las mismas opciones sin recalcular
     state["recommendations"] = [{"id": r["id"], "nombre": r["nombre"], "compatibilidad": r["compatibilidad"],
                                  "score": r["score"], "tipo": r["tipo"], "duracion_anios": r["duracion_anios"],
-                                 "pension_min": r["pension_min"], "pension_max": r["pension_max"]} for r in recs]
-    return [msg(intro, payload={"type": "recommendations", "data": recs},
-                buttons=[btn("Comparar caminos", "compare"),
-                         btn("👨‍👩‍👧 Conversar en casa", "family_prep")])]
+                                 "pension_min": r["pension_min"], "pension_max": r["pension_max"],
+                                 "porque": r["porque"], "porque_ia": bool(r.get("porque_ia"))} for r in recs]
+    return [msg(intro, payload={"type": "recommendations", "data": recs}, buttons=OPTIONS_BUTTONS)]
+
+
+def show_saved_options(state, ctx, prefix="Estas son tus opciones de estudio."):
+    """«Volver a mis opciones»: las mismas opciones ya calculadas (sin llamar a Gemini ni recalcular)."""
+    saved = state.get("recommendations") or []
+    if not saved:
+        return ask(state, "results", ctx)
+    recs = []
+    for s in saved:
+        c = _career(ctx, s["id"])
+        if not c:
+            continue
+        r = engine.recommendation_for(c, state["profile"], ctx["cfg"])
+        r["compatibilidad"] = s["compatibilidad"]
+        recs.append(r)
+    porque = {s["id"]: s["porque"] for s in saved if s.get("porque_ia") and s.get("porque")}
+    out = present_recommendations(state, ctx, recs, prefix, porque=porque)
+    for r, s in zip(out[0]["payload"]["data"], saved):
+        if s.get("porque") and not s.get("porque_ia"):
+            r["porque"] = s["porque"]
+    return out
+
+
+PRIORITY_TEXT = {"costo": "pagar menos", "duracion": "terminar rápido",
+                 "compatibilidad": "hacer lo que más te gusta"}
+FINISH_BUTTON = btn("Ver el resumen de mi perfil", "finish_explore")
+OPTIONS_BUTTONS = [btn("Comparar estas opciones", "compare"),
+                   btn("Volver al resumen de mi perfil", "show_discovery"),
+                   btn("👨‍👩‍👧 Preparar la conversación en casa", "family_prep")]
 
 
 STAGE_BUTTONS = [btn("📚 Sigo en el colegio", "stage", "escolar"), btn("🎓 Ya terminé el colegio", "stage", "egresado")]
@@ -441,21 +473,30 @@ def _handle_action(state, action, value, ctx):
         return _details(state, value, ctx)
     if action == "compare":
         state["phase"] = "results"
-        return [msg("Esto ganas y esto sacrificas con cada camino. ¿Qué te pesa más al decidir?",
-                    payload={"type": "comparison", "data": _comparison_data(state, ctx)})]
+        if not state["recommendations"]:
+            return [msg("Primero necesito tus opciones de estudio.", buttons=[btn("Ver mis opciones de estudio", "show_results")])]
+        return [msg("Tus opciones lado a lado, con datos referenciales del catálogo. Debajo de cada una verás qué "
+                    "tiene a favor y en contra frente a las demás.",
+                    payload={"type": "comparison", "data": _comparison_data(state, ctx)},
+                    buttons=[btn("Volver a mis opciones", "back_to_options")])]
+    if action == "back_to_options":
+        return show_saved_options(state, ctx)
     if action == "priorities":
         state["priorities"] = value or {}
         fit = engine.best_fit(state["recommendations"], state["priorities"])
         data = _comparison_data(state, ctx)
         data["ajuste"] = fit
         if not fit["mejor"]:
-            return [msg("Primero necesito tus caminos compatibles.")]
-        return [msg(f"Según tus prioridades ({fit['motivo']}), el camino mejor ajustado es "
-                    f"**{fit['mejor']['nombre']}**. Es un dato para pensar, no una decisión: puedes mover tus "
-                    "prioridades cuando quieras.",
+            return [msg("Primero necesito tus opciones de estudio.")]
+        top = max(state["priorities"], key=state["priorities"].get) if state["priorities"] else None
+        motivo = PRIORITY_TEXT.get(top, fit["motivo"])
+        return [msg(f"Si lo que más te importa es {motivo}, la opción que mejor se ajusta según los datos del "
+                    f"catálogo es **{fit['mejor']['nombre']}**. "
+                    "Es un dato para pensar, no una decisión: puedes cambiar tu prioridad cuando quieras.",
                     payload={"type": "comparison", "data": data},
-                    buttons=[btn(f"⭐ Me quedo con {fit['mejor']['nombre']}", "favorite", fit["mejor"]["id"]),
-                             btn("👨‍👩‍👧 Conversar en casa", "family_prep")])]
+                    buttons=[btn(f"⭐ Marcar {fit['mejor']['nombre']} como favorita", "favorite", fit["mejor"]["id"]),
+                             btn("Volver a mis opciones", "back_to_options"),
+                             btn("👨‍👩‍👧 Preparar la conversación en casa", "family_prep")])]
     if action == "share":
         # la pregunta de dinero vive en el acto familiar (no corta el momento de «¿te reconoces?»)
         if not state.get("budget_asked") and not state.get("familia") and state["profile"]["presupuesto"] is None \
@@ -465,7 +506,7 @@ def _handle_action(state, action, value, ctx):
     if action == "favorite":
         c = _career(ctx, value)
         if not c:
-            return [msg("No encontré ese camino.")]
+            return [msg("No encontré esa opción en el catálogo.")]
         state["favorito"] = {"id": c["id"], "nombre": c.get("nombre"), "frase": None}
         state["phase"] = "why_fav"
         return [msg(f"⭐ ¡Buena elección! En una frase: ¿por qué **{c.get('nombre')}** te importa? "
@@ -476,9 +517,9 @@ def _handle_action(state, action, value, ctx):
         return family_options(state)
     if action == "family_prep":
         if not state["recommendations"]:
-            return [msg("Primero necesito tus caminos compatibles.")]
+            return [msg("Primero necesito tus opciones de estudio.")]
         if not state.get("favorito"):
-            return [msg("¿Cuál de tus caminos te entusiasma más? Con ese preparamos la conversación.",
+            return [msg("¿Cuál de tus opciones te entusiasma más? Con esa preparamos la conversación con tu familia.",
                         buttons=[btn(f"⭐ {r['nombre']}", "favorite", r["id"]) for r in state["recommendations"]])]
         state["phase"] = "share"
         return family_options(state)
@@ -494,21 +535,27 @@ def _handle_action(state, action, value, ctx):
 
 
 def _details(state, cid, ctx):
-    """Datos verificables + Reality Check + Career GPS de un camino."""
+    """Detalle de una opción: datos del catálogo, por qué podría encajar, ventajas, desafíos y siguiente paso."""
     c = _career(ctx, cid)
     if not c:
-        return [msg("No encontré ese camino en los datos.")]
+        return [msg("No encontré esa opción en el catálogo.")]
     if cid not in state["viewed"]:
         state["viewed"].append(cid)
-    payload = details_payload(c, ctx["carreras"])
+    saved = next((r for r in state.get("recommendations") or [] if r["id"] == cid), None)
+    encaje = None
+    if saved:
+        ev = engine.evidence(c, state["answers"])
+        encaje = {"porque": saved.get("porque") or disc.why_text(c.get("nombre"), ev),
+                  "porque_ia": bool(saved.get("porque_ia")), "evidencia": ev}
+    payload = details_payload(c, ctx["carreras"], encaje=encaje)
     fav = state.get("favorito") and state["favorito"]["id"] == cid
-    out = [msg(f"Así sería tu vida en {c.get('nombre')}:", payload=payload,
-               buttons=[btn("Volver a mis caminos", "show_results")] if fav else
-               [btn("⭐ Este me entusiasma", "favorite", cid), btn("Volver a mis caminos", "show_results")])]
-    if len(state["viewed"]) >= 2 and not state["compare_offered"]:
+    back = btn("Volver a mis opciones", "back_to_options") if state.get("recommendations") else None
+    buttons = ([] if fav else [btn("⭐ Marcar como favorita", "favorite", cid)]) + ([back] if back else [])
+    out = [msg(f"Detalles de **{c.get('nombre')}**:", payload=payload, buttons=buttons or None)]
+    if len(state["viewed"]) >= 2 and not state["compare_offered"] and len(state.get("recommendations") or []) >= 2:
         state["compare_offered"] = True
-        out.append(msg("Ya revisaste más de un camino. ¿Quieres compararlos lado a lado?",
-                       buttons=[btn("Sí, comparar", "compare"), btn("Ahora no", "show_results")]))
+        out.append(msg("Ya viste los detalles de más de una opción. ¿Quieres compararlas lado a lado?",
+                       buttons=[btn("Comparar mis opciones", "compare"), btn("Ahora no, volver a mis opciones", "back_to_options")]))
     return out
 
 
@@ -639,6 +686,6 @@ def _free_question(state, text, ctx, had_concern):
     if any(w in t for w in ("que significa", "que es", "no entiendo")):
         return [msg("¡Buena pregunta! Dime qué palabra no entendiste y te la explico con un ejemplo. Por ejemplo: "
                     "“pensión” es lo que se paga cada mes, como una mensualidad del celular pero para estudiar.")]
-    return [msg("Puedo contarte más de cualquiera de tus caminos, compararlos o preparar un resumen para tu familia.",
-                buttons=[btn(f"Detalles de {r['nombre']}", "details", r["id"]) for r in state["recommendations"][:3]]
-                + [btn("Comparar", "compare")])]
+    return [msg("Puedo mostrarte los detalles de cualquiera de tus opciones, compararlas o preparar un resumen para tu familia.",
+                buttons=[btn(f"Ver detalles de {r['nombre']}", "details", r["id"]) for r in state["recommendations"][:3]]
+                + [btn("Comparar mis opciones", "compare")])]

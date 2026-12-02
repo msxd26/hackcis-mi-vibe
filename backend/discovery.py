@@ -5,7 +5,7 @@ La IA, si está activa, solo agrega señales validadas contra estas listas y red
 
 - Señales nuevas: motivaciones (valores), forma de aprender e influencias (tu voz / familia / entorno).
 - «Así te veo» (discoveries) y «Momentos que me ayudaron a entenderte» (moments).
-- De quién es la voz (influences), «Cómo sería tu vida aquí» (career_life), Reality Check y Career GPS.
+- De quién es la voz (influences), la descripción general del área (career_life), Reality Check y Career GPS.
 """
 import re
 
@@ -303,7 +303,7 @@ def _n(v):
     return int(v) if isinstance(v, float) and v.is_integer() else v
 
 
-# ---------------------------------------------------------------- «Cómo sería tu vida aquí» (contexto por área)
+# ---------------------------------------------------------------- Cómo suele ser el trabajo en el área (contexto general)
 # Orientación general del área (no de una institución). Si la carrera trae «dia_a_dia» en el CSV, manda ese dato.
 
 VIDA = {

@@ -256,3 +256,48 @@ def test_gemini_reading_wins_over_keyword_guesses(gemini, ctx):
     r = talk(to_explore(ctx, etapa="egresado")["state"], ctx,
              message="la dueña se enfermó y yo me encargué sola de la tienda e hice los pedidos")
     assert r["state"]["profile"]["areas"] == ["negocios"] and "salud" not in r["state"]["profile"]["areas"]
+
+
+# ---------------------------------------------------------------- navegación de opciones (UI)
+
+def _recs_of(r):
+    return next(m["payload"]["data"] for m in r["messages"] if m.get("payload", {}).get("type") == "recommendations")
+
+
+def _recommended(gemini, ctx):
+    gemini.behaviors[PRIMARY] = turno()
+    r = talk(to_explore(ctx)["state"], ctx, message="me gusta dibujar y crear cosas en la computadora")
+    gemini.behaviors[PRIMARY] = turno("Mira estas opciones:", caminos=[
+        Camino(id="T1", afinidad="alta", porque="Dijiste que te encanta dibujar; en Diseño Gráfico eso es lo central.")])
+    return talk(r["state"], ctx, action="confirm_profile")
+
+
+def test_back_to_options_shows_the_same_options_without_calling_gemini(gemini, ctx):
+    r = _recommended(gemini, ctx)
+    before = _recs_of(r)
+    r = talk(r["state"], ctx, action="details", value=before[1]["id"])
+    calls = len(gemini.calls)
+    r = talk(r["state"], ctx, action="back_to_options")
+    after = _recs_of(r)
+    assert len(gemini.calls) == calls  # volver no recalcula ni cambia la lista
+    assert [x["id"] for x in after] == [x["id"] for x in before]
+    assert [x["compatibilidad"] for x in after] == [x["compatibilidad"] for x in before]
+    assert after[0]["porque"] == before[0]["porque"] and after[0]["porque_ia"]
+
+
+def test_details_separate_catalog_data_from_interpretation(gemini, ctx):
+    r = _recommended(gemini, ctx)
+    r = talk(r["state"], ctx, action="details", value="T1")
+    d = next(m["payload"]["data"] for m in r["messages"] if m.get("payload", {}).get("type") == "details")
+    assert d["encaje"]["porque"].startswith("Dijiste") and d["encaje"]["porque_ia"]
+    assert d["siguientes_pasos"] and all(isinstance(x, str) and x for x in d["siguientes_pasos"])
+    assert "becas" in d["faltan"]  # el catálogo no trae becas: se dice, no se inventa
+    labels = [b["label"] for m in r["messages"] for b in m.get("buttons") or []]
+    assert "Volver a mis opciones" in labels and not any("vida" in x.lower() for x in labels)
+
+
+def test_public_option_without_pension_is_explained(carreras):
+    from pathfinder.payloads import details_payload
+    c = next(c for c in carreras if c.get("pension_mensual_min_soles_ref") == 0)
+    d = details_payload(c, carreras)["data"]
+    assert d["pension_min"] == 0 and "otros gastos" in d["costo"]["explicacion"]

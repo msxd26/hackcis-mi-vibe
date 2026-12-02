@@ -161,8 +161,11 @@ def _conversation_message(state, turno, mensaje):
         state["phase"] = "explore"
     buttons = None
     if state["phase"] == "explore" and state.get("turn", 0) >= rules.MIN_TURNS - 1 and state["profile"]["areas"]:
-        buttons = [btn("Ya, muéstrame lo que descubriste ✨", "finish_explore")]
+        buttons = [rules.FINISH_BUTTON]
     elif state["phase"] in ("discover", "edit"):
-        buttons = [btn("Sí, ese soy yo", "confirm_profile"), btn("Ver lo que descubriste", "show_discovery")]
+        buttons = [btn("Sí, me reconozco: ver opciones de estudio", "confirm_profile"),
+                   btn("Volver al resumen de mi perfil", "show_discovery")]
+    elif state["phase"] in ("results", "no_data") and state.get("recommendations"):
+        buttons = [btn("Volver a mis opciones", "back_to_options")]
     chips = [c.strip() for c in turno.chips if 0 < len(c.strip()) <= 40][:4] or None
     return msg(mensaje, buttons=buttons, chips=chips)

@@ -167,13 +167,42 @@ def roadmap_text(rm):
     return lines
 
 
-def details_payload(c, carreras=None):
+TIPO_LUGAR = {"Carrera universitaria": ("universidades", "públicas"), "Programa técnico": ("institutos", "públicos")}
+
+# datos del catálogo que, si faltan, se dicen con claridad (nunca se rellenan)
+OPTIONAL_DATA = [("becas", "becas"), ("ejemplos_instituciones", "instituciones de ejemplo y sus precios"),
+                 ("insercion_laboral_meses", "cuánto se tarda en conseguir el primer empleo"),
+                 ("costos_adicionales", "otros gastos (matrícula, materiales, uniformes)")]
+
+
+def next_steps(c):
+    """Siguientes pasos concretos para investigar, armados SOLO con lo que dice el catálogo."""
+    nombre = c.get("nombre") or "esta opción"
+    lugar, publicas = TIPO_LUGAR.get(c.get("tipo"), ("instituciones", "públicas"))
+    steps = []
+    if c.get("opcion_publica") == "Sí" or c.get("pension_mensual_min_soles_ref") == 0:
+        steps.append(f"Busca qué {lugar} {publicas} de tu región ofrecen {nombre} y anota sus fechas de admisión.")
+    else:
+        steps.append(f"Busca dos {lugar} que ofrezcan {nombre} y compara su plan de estudios y su pensión.")
+    if c.get("examen_admision") == "Sí":
+        steps.append("Revisa cómo es el examen de admisión y qué cursos evalúa.")
+    elif c.get("examen_admision") == "Depende de la institución":
+        steps.append("Pregunta en cada institución si piden examen de admisión.")
+    salidas = c.get("salidas_laborales") or []
+    if salidas:
+        steps.append(f"Conversa con alguien que trabaje en «{salidas[0].lower()}» y pregúntale cómo es su día.")
+    return steps[:3]
+
+
+def details_payload(c, carreras=None, encaje=None):
     lo, hi = c.get("pension_mensual_min_soles_ref"), c.get("pension_mensual_max_soles_ref")
     costo = {"rango": _cost_range(lo, hi), "examen_admision": c.get("examen_admision"),
              "costos_adicionales": c.get("costos_adicionales"), "ejemplos": c.get("ejemplos_instituciones")}
-    if lo is not None and hi is not None and lo != hi:
-        costo["explicacion"] = ("Los precios varían según la institución: las públicas suelen costar menos (o nada) "
-                                "y las privadas más." + (" Una opción gratuita o pública existe." if lo == 0 else ""))
+    if lo == 0:
+        costo["explicacion"] = ("S/ 0 indica que existe una opción pública sin pensión mensual. Igual puede haber "
+                                "otros gastos (matrícula, materiales, transporte): consúltalos en cada institución.")
+    elif lo is not None and hi is not None and lo != hi:
+        costo["explicacion"] = "La pensión cambia según la institución; el rango es referencial."
     return {
         "type": "details",
         "data": {
@@ -186,6 +215,11 @@ def details_payload(c, carreras=None):
             "vida": disc.career_life(c),
             "reality": disc.reality_check(c),
             "gps": disc.career_gps(c, carreras or []),
+            "duracion_anios": c.get("duracion_anios"), "pension_min": lo, "pension_max": hi,
+            "siguientes_pasos": next_steps(c),
+            "faltan": [label for key, label in OPTIONAL_DATA if c.get(key) in (None, "", [])],
+            # interpretación de PathFinder (si la opción fue recomendada): separada de los datos del catálogo
+            "encaje": encaje,
         },
     }
 
@@ -364,7 +398,7 @@ def sobremesa_result(state, ctx, value):
     quien = value.get("quien") if value.get("quien") in FAMILY_WHO else "La familia"
     c = favorite_career(state, ctx)
     if not c:
-        return [msg("Primero necesito tus recomendaciones.", buttons=[btn("Ver mis caminos", "show_results")])]
+        return [msg("Primero necesito tus recomendaciones.", buttons=[btn("Ver mis opciones de estudio", "show_results")])]
     labels = {f["id"]: f for f in FAMILY_WORRIES}
     ans = family_answers(c, ctx["carreras"], budget)
     datos = []
@@ -415,14 +449,14 @@ def sobremesa_result(state, ctx, value):
     intro = (f"Así se ve la conversación entre {state.get('name') or 'el estudiante'} y {quien.lower()} 💬. "
              "Los datos vienen solo de nuestra base de carreras.")
     return [msg(intro, payload={"type": "sobremesa", "data": data},
-                buttons=[btn("📄 Guardar como guía familiar", "share"), btn("Volver a mis caminos", "show_results")])]
+                buttons=[btn("📄 Guardar como guía familiar", "share"), btn("Volver a mis opciones", "back_to_options")])]
 
 
 def family_options(state, prefix=None):
     return [msg((prefix + "\n\n" if prefix else "") + "Ahora, conversemos en casa 👨‍👩‍👧. "
                 "¿Cómo prefieres hacerlo?",
                 buttons=[btn("📱 Modo sobremesa: pásale el celular", "sobremesa"),
-                         btn("📄 Guía para mi familia", "share"), btn("Volver a mis caminos", "show_results")])]
+                         btn("📄 Guía para mi familia", "share"), btn("Volver a mis opciones", "back_to_options")])]
 
 
 def live_signals(state):
@@ -444,6 +478,8 @@ def _comparison_data(state, ctx):
                      "duracion_anios": c.get("duracion_anios"),
                      "costo": _cost_range(c.get("pension_mensual_min_soles_ref"), c.get("pension_mensual_max_soles_ref")),
                      "pension_min": c.get("pension_mensual_min_soles_ref"),
+                     "pension_max": c.get("pension_mensual_max_soles_ref"),
+                     "examen_admision": c.get("examen_admision"),
                      "compatibilidad": r["compatibilidad"], "score": r["score"],
                      "opcion_publica": c.get("opcion_publica"),
                      "salidas": (c.get("salidas_laborales") or [])[:3]})

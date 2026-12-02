@@ -94,10 +94,11 @@ sirve el build y la API desde el mismo puerto: no hace falta CORS. La cabecera d
    «Cuando organicé el campeonato del colegio… Ahí vi liderazgo y organización». Debajo, **Así te veo**
    («Te gusta crear cosas desde cero», «Aprendes mejor haciendo…») y **¿De quién es la voz?** en una frase.
    Marca «No me representa» en uno y toca «Sí, ese soy yo». Todavía no se habló de carreras ni de dinero.
-3. **Caminos donde lo que eres encaja**: cada uno empieza con **«Porque tú…»** y cita su frase (el mismo hilo
-   de los momentos). «Cómo sería mi vida aquí» en Diseño Gráfico: el día a día, lo que te va a pedir
-   (*reality check*), cómo llegar (Career GPS) y los datos prácticos plegados.
-4. «⭐ Este me entusiasma» en **Diseño Gráfico** → «quiero crear marcas que la gente recuerde».
+3. **Tus opciones de estudio**: cada tarjeta dice **por qué podría encajar contigo** (citando su frase) y tres
+   datos del catálogo en el mismo orden: duración, pensión al mes y opción pública. «Ver detalles de esta opción»
+   en Diseño Gráfico: datos del catálogo, requisitos, posibles trabajos, un siguiente paso para investigar y,
+   plegados, ventajas y desafíos, cómo suele ser el trabajo en el área y otras formas de llegar.
+4. «☆ Marcar como favorita» en **Diseño Gráfico** → «quiero crear marcas que la gente recuerde».
 5. **Modo sobremesa** → se le pasa el celular a un juez: «Usted es el papá de Sofía». Marca **Papá**,
    **Que no consiga trabajo**, **Que demore muchos años** y **Hasta S/ 600** → **🤝 Un camino que respeta a los dos**.
 6. «Guardar como guía familiar»: una carta en primera persona (Quién soy, Qué descubrimos, Qué me preocupa,

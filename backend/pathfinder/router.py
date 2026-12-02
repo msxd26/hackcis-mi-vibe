@@ -20,9 +20,10 @@ FALLBACK_NOTICE = "La IA no respondió a tiempo, así que seguí en modo básico
 
 # cómo se registra en el historial un botón (para que el agente entienda lo que pasó)
 ACTION_LABELS = {
-    "finish_explore": "Muéstrame lo que descubriste", "show_discovery": "Quiero ver lo que descubriste",
-    "confirm_profile": "Sí, ese soy yo", "show_results": "Muéstrame mis caminos", "recalc": "Recalcula mis caminos",
-    "add_more": "Quiero contarte algo más", "compare": "Comparar caminos", "family_prep": "Conversar en casa",
+    "finish_explore": "Quiero ver el resumen de mi perfil", "show_discovery": "Quiero volver al resumen de mi perfil",
+    "confirm_profile": "Sí, me reconozco en el resumen", "show_results": "Muéstrame mis opciones de estudio",
+    "recalc": "Recalcula mis opciones", "back_to_options": "Quiero volver a mis opciones",
+    "add_more": "Quiero contarte algo más", "compare": "Comparar mis opciones", "family_prep": "Preparar la conversación en casa",
     "sobremesa": "Modo sobremesa", "share": "Guía para mi familia",
 }
 

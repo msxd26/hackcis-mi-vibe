@@ -21,7 +21,7 @@ import { money } from '../core/format';
         }
       </div>
 
-      <p class="mt-4 font-semibold">2. ¿Qué les preocupa de {{ d.carrera || 'este camino' }}? <span class="text-sm font-normal muted">(puedes marcar varias)</span></p>
+      <p class="mt-4 font-semibold">2. ¿Qué les preocupa de {{ d.carrera || 'esta opción' }}? <span class="text-sm font-normal muted">(puedes marcar varias)</span></p>
       <div class="mt-1.5 grid gap-2 sm:grid-cols-2">
         @for (w of d.preocupaciones; track w.id) {
           <button type="button" class="btn justify-start" [class.btn-primary]="worries().includes(w.id)" [attr.aria-pressed]="worries().includes(w.id)"

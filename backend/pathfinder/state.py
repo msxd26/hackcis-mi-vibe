@@ -4,7 +4,7 @@
 STATE_VERSION = 2
 
 
-STEPS = ["Conociéndote", "Conversemos", "Lo que vi en ti", "Tus caminos", "En familia"]
+STEPS = ["Conociéndote", "Conversemos", "Tu perfil", "Tus opciones", "En familia"]
 
 
 PHASE_STEP = {

@@ -24,7 +24,7 @@ export interface Discovery {
   voz?: string | null;
 }
 
-/** «Cómo sería tu vida aquí»: contexto general del área (o el dato de la carrera si está cargado). */
+/** «Cómo suele ser el trabajo en esta área»: contexto general del área (o el dato de la carrera si está cargado). */
 export interface CareerLife { dia: string | null; problemas: string | null; personas: string | null; trabajos: string[]; }
 
 export interface RealityCheck { atractivo: string[]; desafiante: string[]; preguntas: string[]; nota: string; }
@@ -58,11 +58,19 @@ export interface Details {
   };
   salidas: string[]; opcion_publica?: string | null; becas?: string | null;
   vida?: CareerLife | null; reality?: RealityCheck; gps?: Gps | null;
+  duracion_anios?: number | null; pension_min?: number | null; pension_max?: number | null;
+  /** Pasos concretos para investigar, armados solo con datos del catálogo. */
+  siguientes_pasos?: string[];
+  /** Datos que el catálogo no tiene para esta opción (se dicen, no se inventan). */
+  faltan?: string[];
+  /** Interpretación de PathFinder (solo si la opción fue recomendada), separada de los datos del catálogo. */
+  encaje?: { porque: string; porque_ia: boolean; evidencia: Evidence[] } | null;
 }
 
 export interface ComparisonColumn {
   id: string; nombre: string; tipo?: string; duracion_anios?: number | null; costo: string;
-  pension_min?: number | null; compatibilidad: Nivel; score: number; opcion_publica?: string | null; salidas: string[];
+  pension_min?: number | null; pension_max?: number | null; examen_admision?: string | null;
+  compatibilidad: Nivel; score: number; opcion_publica?: string | null; salidas: string[];
 }
 export interface Priorities { costo: number; duracion: number; compatibilidad: number; }
 export interface Comparison {

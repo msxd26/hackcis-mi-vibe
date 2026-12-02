@@ -73,7 +73,7 @@ def test_full_flow(carreras, cfg):
     assert any(b["action"] == "compare" for m in r["messages"] for b in m.get("buttons", []))
 
     r = turn(r["state"], ctx, action="priorities", value={"costo": 5, "duracion": 1, "compatibilidad": 1})
-    assert "mejor ajustado" in r["messages"][0]["text"]
+    assert "mejor se ajusta" in r["messages"][0]["text"]
 
     r = share(r["state"], ctx)
     summ = _payload(r, "family_summary")
