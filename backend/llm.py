@@ -3,8 +3,11 @@
 Reglas de privacidad: nunca se envía el nombre ni la edad del estudiante.
 Si algo falla, devuelve None y el chatbot sigue con reglas.
 """
+import contextlib
+import contextvars
 import json
 import logging
+import socket
 import time
 import urllib.error
 import urllib.request
@@ -39,11 +42,39 @@ def _explain(exc):
     return f"Sin conexión con Google: {exc}"
 
 
+# Presupuesto de tiempo de Gemini para UN turno del chat. Un turno puede hacer varias llamadas seguidas
+# (interpretar respuesta + elegir pregunta) y la suma debe quedar bajo el timeout del frontend (20 s,
+# REQUEST_TIMEOUT_MS): si se agota, el resto del turno sigue con reglas.
+CALL_TIMEOUT = 9
+TURN_BUDGET = 14
+MIN_CALL_TIME = 2
+_deadline = contextvars.ContextVar("gemini_deadline", default=None)
+
+
+@contextlib.contextmanager
+def turn_budget(seconds=TURN_BUDGET):
+    token = _deadline.set(time.monotonic() + seconds)
+    try:
+        yield
+    finally:
+        _deadline.reset(token)
+
+
+def _is_timeout(exc):
+    return isinstance(exc, (TimeoutError, socket.timeout)) or (
+        isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, (TimeoutError, socket.timeout)))
+
+
+def _list(out, key):
+    v = out.get(key)
+    return v if isinstance(v, list) else []
+
+
 def enabled(cfg):
     return cfg.get("llm_enabled") == "Sí" and bool(cfg.get("gemini_api_key")) and bool(cfg.get("gemini_model"))
 
 
-def _call(cfg, prompt, want_json, timeout=15, uso="chat"):
+def _call(cfg, prompt, want_json, timeout=CALL_TIMEOUT, uso="chat"):
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "generationConfig": {"temperature": 0.4}}
     if want_json:
@@ -54,6 +85,13 @@ def _call(cfg, prompt, want_json, timeout=15, uso="chat"):
         _record(False, cfg, uso, f"Nombre de modelo inválido: «{model}». Debe ser algo como gemini-3.8-flash "
                 "(sin espacios). Corrígelo en Configuración → modelo.")
         return None
+    deadline = _deadline.get()
+    if deadline is not None:
+        remaining = deadline - time.monotonic()
+        if remaining < MIN_CALL_TIME:
+            log.info("Sin tiempo para Gemini en este turno (%s): sigo con reglas", uso)
+            return None
+        timeout = min(timeout, remaining)
     req = urllib.request.Request(
         URL.format(model=model),
         data=json.dumps(body).encode("utf-8"),
@@ -67,7 +105,12 @@ def _call(cfg, prompt, want_json, timeout=15, uso="chat"):
         out = json.loads(text) if want_json else text.strip()
     except Exception as exc:  # noqa: BLE001 — cualquier fallo de Gemini cae a reglas, nunca rompe el chat
         log.warning("Gemini no disponible: %s", exc)
-        _record(False, cfg, uso, _explain(exc))
+        if _is_timeout(exc):
+            _record(False, cfg, uso, f"Gemini tardó más de {timeout:.0f} s; el chat siguió con reglas.")
+            if deadline is not None:
+                _deadline.set(0)  # si una llamada venció, no esperamos otra en el mismo turno
+        else:
+            _record(False, cfg, uso, _explain(exc))
         return None
     _record(True, cfg, uso, "Gemini respondió correctamente.")
     return out
@@ -140,10 +183,10 @@ def extract_profile(cfg, answer, question):
         return None
     momento = str(out.get("momento") or "").strip()
     return {
-        "areas": [a for a in out.get("areas", []) if a in AREAS],
-        "keywords": [str(k).lower() for k in out.get("keywords", [])][:5],
-        "fortalezas": [f for f in out.get("fortalezas", []) if f in STRENGTHS],
-        "valores": [v for v in out.get("valores", []) if v in VALUES],
+        "areas": [a for a in _list(out, "areas") if a in AREAS],
+        "keywords": [str(k).lower() for k in _list(out, "keywords")][:5],
+        "fortalezas": [f for f in _list(out, "fortalezas") if f in STRENGTHS],
+        "valores": [v for v in _list(out, "valores") if v in VALUES],
         "momento": momento[:70] if momento.lower().startswith("cuando") else "",
         "no_sabe": bool(out.get("no_sabe")),
     }
