@@ -74,8 +74,9 @@ def chat():
     message = body.get("message")
     if message is not None and (not isinstance(message, str) or len(message) > 1000):
         return jsonify({"error": "Mensaje inválido (máx. 1000 caracteres)"}), 400
-    result = chatbot_engine.handle(body.get("state"), message=message, action=body.get("action"),
-                                   value=body.get("value"), ctx=ctx())
+    with llm.turn_budget():  # todas las llamadas a Gemini del turno caben bajo el timeout del frontend
+        result = chatbot_engine.handle(body.get("state"), message=message, action=body.get("action"),
+                                       value=body.get("value"), ctx=ctx())
     return jsonify(result)
 
 
