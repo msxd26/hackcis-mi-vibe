@@ -47,6 +47,17 @@ import { Discovery, SendRequest } from '../core/types';
           <strong>¿De quién es la voz?</strong> {{ d.voz }}
         </p>
       }
+
+      <!-- R7: cuando el resumen se ve en modo solo lectura, indica que se puede editar y ofrece el camino -->
+      @if (!active()) {
+        <div class="mt-4 rounded-xl border border-gray-200 bg-surface-bg px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800">
+          <p class="muted">Esta vista es informativa. Si algo no te representa, puedes corregirlo.</p>
+          <button type="button" class="btn mt-2"
+                  (click)="send.emit({ action: 'edit_profile', echo: 'Quiero corregir mi perfil' })">
+            Corregir mi perfil
+          </button>
+        </div>
+      }
     </section>
   `,
 })

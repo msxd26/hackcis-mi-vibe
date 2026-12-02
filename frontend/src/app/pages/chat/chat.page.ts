@@ -2,6 +2,7 @@ import { Component, ElementRef, afterNextRender, computed, effect, inject, signa
 import { FormsModule } from '@angular/forms';
 import { BotMessage, Discovery, SendRequest } from '../../core/types';
 import { SessionService } from '../../services/session.service';
+import { ClosingCardComponent } from '../../components/closing-card.component';
 import { ComparisonComponent } from '../../components/comparison.component';
 import { DetailsCardComponent } from '../../components/details-card.component';
 import { DiscoveryComponent } from '../../components/discovery.component';
@@ -25,7 +26,7 @@ import { isDemoMode } from '../../core/format';
   imports: [
     FormsModule, MarkdownPipe, ProgressStepsComponent, SignalsPanelComponent, RecCardsComponent, DetailsCardComponent,
     ComparisonComponent, RoadmapComponent, FamilySummaryComponent, SobremesaFormComponent, SobremesaComponent,
-    DiscoveryComponent,
+    DiscoveryComponent, ClosingCardComponent,
   ],
   template: `
     <div class="mx-auto flex h-[calc(100dvh-3.5rem)] max-w-3xl flex-col">
@@ -35,10 +36,16 @@ import { isDemoMode } from '../../core/format';
           <div class="[&_p]:truncate [&_p]:pr-28"><cr-progress-steps [progress]="s.progress()" /></div>
           <div class="absolute -top-2.5 right-0 flex items-center">
             @if (s.modo(); as modo) {
-              <span class="mr-1 hidden rounded-full px-2 py-0.5 text-xs sm:inline"
+              <span class="mr-1 inline-flex items-center rounded-full px-2 py-0.5 text-xs"
                     [class]="modo === 'ia' ? 'bg-brand-50 text-brand-700 dark:bg-gray-800 dark:text-brand-300' : 'bg-media-bg text-ink dark:bg-amber-950 dark:text-amber-100'"
                     [title]="modo === 'ia' ? 'Gemini te está acompañando: entiende lo que cuentas y te responde' : 'La IA no está disponible: sigo en modo básico sin perder tu progreso'"
-                    role="status">{{ modo === 'ia' ? '✨ IA' : 'Modo básico' }}</span>
+                    role="status" aria-live="polite">
+                @if (modo === 'ia') {
+                  <span aria-hidden="true">✨</span><span class="hidden sm:inline"> IA</span><span class="sr-only">Modo IA activo</span>
+                } @else {
+                  <span class="hidden sm:inline">Modo básico</span><span class="sm:hidden" aria-hidden="true">⚡</span><span class="sr-only">Modo básico activo (sin IA)</span>
+                }
+              </span>
             }
             @if (v.canSpeak) {
               <button type="button" class="min-h-11 min-w-11 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-800"
@@ -48,13 +55,24 @@ import { isDemoMode } from '../../core/format';
             }
             <button type="button" class="min-h-11 rounded-lg px-2 text-sm muted hover:bg-gray-100 dark:hover:bg-gray-800"
                     (click)="go({ action: 'back', echo: '← Volver' })" [disabled]="s.busy()" aria-label="Volver un paso">← Atrás</button>
+            <!-- R6: botón de reinicio abre diálogo inline en lugar de confirm() -->
             <button type="button" class="min-h-11 min-w-11 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-800"
-                    (click)="restart()" aria-label="Empezar de nuevo" title="Empezar de nuevo">↺</button>
+                    (click)="confirmingRestart.set(true)" aria-label="Empezar de nuevo" title="Empezar de nuevo">↺</button>
           </div>
         </div>
         @if (showSignals()) { <cr-signals-panel [senales]="s.senales()" [thinking]="s.busy()" /> }
       </div>
 
+      <!-- R6: diálogo inline de confirmación de reinicio (sin confirm() del navegador) -->
+      @if (confirmingRestart()) {
+        <div class="mx-4 mt-2 rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900" role="dialog" aria-modal="false" aria-label="Confirmar reinicio">
+          <p class="text-sm font-semibold">¿Empezar de nuevo? Se borrará tu conversación guardada en este dispositivo.</p>
+          <div class="mt-2 flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary min-h-11" (click)="confirmRestart()">Sí, empezar de nuevo</button>
+            <button type="button" class="btn min-h-11" (click)="confirmingRestart.set(false)">Cancelar</button>
+          </div>
+        </div>
+      }
       @if (s.error(); as err) {
         <div class="mx-4 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-baja-bg p-3 text-sm text-baja dark:bg-red-950 dark:text-red-200" role="alert">
           <span>{{ err }}</span>
@@ -66,7 +84,8 @@ import { isDemoMode } from '../../core/format';
       }
 
       <!-- conversación -->
-      <div #scroller class="relative flex flex-1 flex-col gap-2.5 overflow-y-auto p-4" aria-live="polite" aria-label="Conversación">
+      <div #scroller class="relative flex flex-1 flex-col gap-2.5 overflow-y-auto p-4" aria-live="polite" aria-label="Conversación"
+           (scroll)="onScroll()">
         @for (e of s.log(); track $index; let i = $index) {
           @switch (e.from) {
             @case ('user') {
@@ -89,10 +108,12 @@ import { isDemoMode } from '../../core/format';
                   @case ('details') { <cr-details-card [details]="$any(p.data)" /> }
                   @case ('comparison') { <cr-comparison [data]="$any(p.data)" (send)="go($event)" /> }
                   @case ('roadmap') { <cr-roadmap [data]="$any(p.data)" /> }
-                  @case ('discovery') { <cr-discovery [data]="$any(p.data)" [active]="i >= s.turnStart() && !s.busy()" (send)="go($event)" /> }
+                  <!-- R3: active también cuando la fase actual es discover/edit, independiente del índice en el log -->
+                  @case ('discovery') { <cr-discovery [data]="$any(p.data)" [active]="(i >= s.turnStart() || isDiscoverPhase()) && !s.busy()" (send)="go($event)" /> }
                   @case ('family_summary') { <cr-family-summary [data]="$any(p.data)" /> }
                   @case ('sobremesa_form') { <cr-sobremesa-form [data]="$any(p.data)" (send)="go($event)" /> }
                   @case ('sobremesa') { <cr-sobremesa [data]="$any(p.data)" (send)="go($event)" /> }
+                  @case ('closing_card') { <cr-closing-card [data]="$any(p.data)" (send)="go($event)" /> }
                 }
               }
               @if (m.buttons?.length) {
@@ -121,6 +142,15 @@ import { isDemoMode } from '../../core/format';
             <span class="ml-2 text-xs muted">PathFinder está pensando…</span>
           </div>
         }
+        <!-- C2: badge «↓ Nueva respuesta» — aparece cuando llega contenido nuevo y el usuario no está al fondo -->
+        @if (hasNewMessage()) {
+          <button type="button"
+                  class="sticky bottom-2 self-end rounded-full bg-brand-600 px-3 py-1.5 text-sm font-semibold text-white shadow-lg transition hover:bg-brand-700 dark:bg-brand-400 dark:text-gray-950"
+                  (click)="scrollToBottom()"
+                  aria-label="Nueva respuesta disponible, ir al final">
+            ↓ Nueva respuesta
+          </button>
+        }
       </div>
 
       <!-- hablar (principal) o escribir: la persona decide cuándo terminó; nada se envía sin su confirmación -->
@@ -143,7 +173,8 @@ import { isDemoMode } from '../../core/format';
             <p class="mt-2 max-h-28 overflow-y-auto rounded-lg bg-surface-bg p-2 dark:bg-gray-800" aria-label="Lo que voy entendiendo">{{ v.transcript() || 'Te escucho…' }}</p>
             <div class="mt-2 flex gap-2">
               <button #finishBtn type="button" class="btn btn-primary flex-1" (click)="v.finish()" [disabled]="!v.listening()">✓ Terminé</button>
-              <button type="button" class="btn" (click)="v.cancel()">Cancelar</button>
+              <!-- R4: «Cancelar y borrar» deja claro que descarta lo grabado -->
+              <button type="button" class="btn" (click)="v.cancel()">Cancelar y borrar</button>
             </div>
           </section>
         } @else {
@@ -170,20 +201,33 @@ import { isDemoMode } from '../../core/format';
               <button type="button" class="btn" (click)="rerecord()" [disabled]="s.busy()">Borrar y grabar de nuevo</button>
             </div>
           }
+          <!-- M4: banner de ayuda la primera vez que el estudiante ve el micrófono -->
+          @if (v.canListen && !micHintDismissed() && !reviewing()) {
+            <div class="mb-2 flex items-start justify-between gap-2 rounded-lg bg-brand-50 p-2 text-sm dark:bg-gray-800" role="status">
+              <span>También puedes responder <strong>hablando</strong>: toca <strong>🎙️ Hablar</strong>, di lo que quieras con calma y toca «Terminé» cuando acabes. Las pausas no cortan la grabación.</span>
+              <button type="button" class="min-h-11 min-w-11 shrink-0 rounded-lg muted hover:bg-gray-100 dark:hover:bg-gray-700"
+                      (click)="dismissMicHint()" aria-label="Cerrar sugerencia del micrófono">✕</button>
+            </div>
+          }
           <form class="flex items-end gap-2" (ngSubmit)="submit()" autocomplete="off">
             @if (v.canListen) {
-              <button type="button" class="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand-600 text-xl text-white shadow transition hover:bg-brand-700 dark:bg-brand-400 dark:text-gray-950"
+              <!-- R1: etiqueta visible «Hablar» junto al ícono del micrófono -->
+              <button type="button" class="flex h-12 shrink-0 items-center gap-1.5 rounded-full bg-brand-600 px-3 text-white shadow transition hover:bg-brand-700 dark:bg-brand-400 dark:text-gray-950"
                       (click)="startMic()" [disabled]="s.busy()"
                       [attr.aria-label]="reviewing() ? 'Grabar otra parte de tu respuesta' : 'Grabar tu respuesta con la voz'"
-                      [title]="reviewing() ? 'Grabar otra parte' : 'Grabar tu respuesta con la voz'">🎙️</button>
+                      [title]="reviewing() ? 'Grabar otra parte' : 'Grabar tu respuesta con la voz'">
+                <span aria-hidden="true" class="text-xl">🎙️</span>
+                <span class="text-sm font-semibold">{{ reviewing() ? 'Más' : 'Hablar' }}</span>
+              </button>
             }
             <label for="msg" class="sr-only">{{ reviewing() ? 'Revisa y corrige tu respuesta' : 'Escribe tu mensaje' }}</label>
             @if (reviewing()) {
               <textarea #input id="msg" name="msg" rows="3" [ngModel]="draft()" (ngModelChange)="draft.set($event)" [disabled]="s.busy()"
                         class="min-h-11 min-w-0 flex-1 rounded-2xl border-gray-300 bg-surface-bg px-4 py-2 dark:border-gray-600 dark:bg-gray-800"></textarea>
             } @else {
+              <!-- F4: placeholder solo dice «Escribe aquí…» — el botón «Hablar» ya cubre la instrucción de voz -->
               <input #input id="msg" name="msg" [ngModel]="draft()" (ngModelChange)="draft.set($event)" [maxlength]="v.maxChars" [disabled]="s.busy()"
-                     [placeholder]="v.canListen ? 'Graba 🎙️ o escribe aquí…' : 'Escribe aquí…'"
+                     placeholder="Escribe aquí…"
                      class="min-h-11 min-w-0 flex-1 rounded-full border-gray-300 bg-surface-bg px-4 dark:border-gray-600 dark:bg-gray-800" />
             }
             <button type="submit" class="btn btn-primary" [disabled]="s.busy() || !draft().trim() || tooLong()">Enviar</button>
@@ -216,15 +260,39 @@ export class ChatPage {
   });
   private readonly wasBusy = signal(false);
 
+  /** R6: controla el diálogo inline de confirmación de reinicio. */
+  /** C2: señal para el badge «↓ Nueva respuesta»: true cuando hay contenido nuevo y el usuario no está al fondo. */
+  protected readonly hasNewMessage = signal(false);
+  protected readonly confirmingRestart = signal(false);
+
+  /** R3: true cuando la fase actual es discover o edit (el perfil es editable desde cualquier mensaje en el log). */
+  protected readonly isDiscoverPhase = computed(() => {
+    const phase = (this.s.progress() as any)?.label;
+    // STEPS[2] = 'Tu perfil' → fases discover y edit
+    return phase === 'Tu perfil';
+  });
+
+  /** M4: si el estudiante ya vio/cerró el banner de ayuda del micrófono, no lo mostramos de nuevo. */
+  private static readonly MIC_HINT_KEY = 'cr.mic_hint_dismissed';
+  protected readonly micHintDismissed = signal(
+    typeof localStorage !== 'undefined' && !!localStorage.getItem(ChatPage.MIC_HINT_KEY)
+  );
+
   constructor() {
     void this.s.start();
-    // baja al último mensaje cada vez que cambia la conversación
+    // C2: scroll inteligente — baja solo si el usuario ya está cerca del fondo; si no, muestra el badge
     effect(() => {
       this.s.log();
       this.s.busy();
       queueMicrotask(() => setTimeout(() => {
         const el = this.scroller().nativeElement;
-        el.scrollTop = el.scrollHeight;
+        const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        if (nearBottom) {
+          el.scrollTop = el.scrollHeight;
+          this.hasNewMessage.set(false);
+        } else {
+          this.hasNewMessage.set(true);
+        }
       }));
     });
     // devuelve el foco al campo de texto al terminar cada turno
@@ -299,11 +367,32 @@ export class ChatPage {
     this.go({ message: t });
   }
 
-  restart(): void {
-    if (!confirm('¿Empezar de nuevo? Se borrará tu conversación de este dispositivo.')) return;
+  /** R6: confirmado por el diálogo inline, ya no usa confirm() del navegador. */
+  confirmRestart(): void {
+    this.confirmingRestart.set(false);
     this.v.cancel();
     this.draft.set('');
     this.reviewing.set(false);
     this.s.restart();
+  }
+
+  /** C2: el usuario scrolleó manualmente — si llegó al fondo, ocultamos el badge. */
+  onScroll(): void {
+    const el = this.scroller().nativeElement;
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+    if (nearBottom) this.hasNewMessage.set(false);
+  }
+
+  /** C2: bajar al fondo programáticamente y ocultar el badge. */
+  scrollToBottom(): void {
+    const el = this.scroller().nativeElement;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    this.hasNewMessage.set(false);
+  }
+
+  /** M4: cierra el banner y persiste en localStorage para no mostrarlo de nuevo. */
+  dismissMicHint(): void {
+    this.micHintDismissed.set(true);
+    try { localStorage.setItem(ChatPage.MIC_HINT_KEY, '1'); } catch { /* modo privado */ }
   }
 }

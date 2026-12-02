@@ -45,3 +45,25 @@ def test_career_life_uses_csv_field_or_area_context():
     assert vida["dia"] and vida["problemas"] and vida["personas"] and vida["trabajos"] == ["Ilustrador"]
     assert career_life({**base, "dia_a_dia": "Diseñas piezas para marcas."})["dia"] == "Diseñas piezas para marcas."
     assert career_life({"id": "X", "nombre": "Algo", "area": "Desconocida"}) is None
+
+
+def test_accordion_labels_come_from_catalog_not_hardcoded(carreras):
+    """Los textos de los acordeones del detalle (gps.meta, reality, vida) deben venir del catálogo,
+    no de cadenas fijas en el código. Verifica con múltiples carreras para detectar regresiones."""
+    from pathfinder.payloads import details_payload
+    for c in carreras:
+        d = details_payload(c, carreras)["data"]
+        # gps.meta == primera salida laboral del catálogo (es lo que usa el label del acordeón GPS)
+        if d["gps"] is not None:
+            primera_salida = (c.get("salidas_laborales") or [""])[0]
+            assert d["gps"]["meta"] == primera_salida, (
+                f"{c['nombre']}: gps.meta='{d['gps']['meta']}' != salida='{primera_salida}'")
+            assert d["gps"]["meta"]  # nunca vacío si gps está presente
+        # reality siempre presente (no None) mientras haya área reconocida
+        if c.get("area"):
+            assert d["reality"] is not None
+            assert d["reality"]["atractivo"] and d["reality"]["desafiante"]
+            assert d["reality"]["nota"]  # la nota aclaratoria nunca se omite
+        # vida: si se devuelve, contiene al menos dia o trabajos
+        if d["vida"] is not None:
+            assert d["vida"]["dia"] or d["vida"]["trabajos"]

@@ -448,15 +448,27 @@ def sobremesa_result(state, ctx, value):
     }
     intro = (f"Así se ve la conversación entre {state.get('name') or 'el estudiante'} y {quien.lower()} 💬. "
              "Los datos vienen solo de nuestra base de carreras.")
+    fav_nombre = (state.get("favorito") or {}).get("nombre")
+    # C1: cierre inequívoco tras la sobremesa, con la misma estructura que la ruta de guía
+    resumen = (f"Exploraste tus opciones y conversaste con tu familia"
+               f"{' sobre ' + fav_nombre if fav_nombre else ''}.")
+    closing = msg(None, payload={"type": "closing_card",
+                                 "data": {"resumen": resumen, "pasos": []}})
     return [msg(intro, payload={"type": "sobremesa", "data": data},
-                buttons=[btn("📄 Guardar como guía familiar", "share"), btn("Volver a mis opciones", "back_to_options")])]
+                buttons=[btn("📄 Guardar como guía familiar", "share")]),
+            closing]
 
 
 def family_options(state, prefix=None):
-    return [msg((prefix + "\n\n" if prefix else "") + "Ahora, conversemos en casa 👨‍👩‍👧. "
-                "¿Cómo prefieres hacerlo?",
-                buttons=[btn("📱 Modo sobremesa: pásale el celular", "sobremesa"),
-                         btn("📄 Guía para mi familia", "share"), btn("Volver a mis opciones", "back_to_options")])]
+    # R2: texto introductorio que explica opcionalidad, quién usa el celular y qué se comparte
+    intro = ("Esta parte es **opcional**. Si quieres conversarlo en casa, te ayudo a preparar un resumen "
+             "con todo lo que descubriste: qué te interesa, por qué encaja con lo que contaste y qué "
+             "preguntas pueden hacerse juntos. Solo se comparte lo que tú confirmaste; "
+             "puedes compartirlo por mensaje, imprimirlo o mostrárselo en el celular.")
+    return [msg((prefix + "\n\n" if prefix else "") + intro,
+                buttons=[btn("📄 Preparar una guía para mi familia", "share"),
+                         btn("📱 Pasar el celular a mi familia ahora", "sobremesa"),
+                         btn("Ahora no, volver a mis opciones", "back_to_options")])]
 
 
 def live_signals(state):

@@ -1,4 +1,4 @@
-import { Component, input } from '@angular/core';
+import { Component, input, signal } from '@angular/core';
 import { Details } from '../core/types';
 import { areaIcon, capitalize, pension, years } from '../core/format';
 
@@ -6,8 +6,11 @@ import { areaIcon, capitalize, pension, years } from '../core/format';
  * Detalle de una opción de estudio, de lo esencial a lo complementario. Cada bloque dice de dónde viene:
  * - «Datos del catálogo»: duración, pensión, examen, requisitos y posibles trabajos (referenciales).
  * - «Por qué podría encajar contigo»: interpretación de PathFinder a partir de lo que contó el estudiante.
- * - «Ventajas y desafíos» y «Cómo suele ser»: orientación general del área, no de una institución.
+ * - «Ventajas y desafíos» y «Cómo es el trabajo» y «Otras rutas»: orientación general del área, no de una institución.
  * Lo que el catálogo no tiene se dice con claridad; nunca se rellena.
+ *
+ * Las tres secciones complementarias son acordeones semánticos: <button> con aria-expanded, aria-controls,
+ * chevrón animado y estado visible. Se pueden abrir varias al mismo tiempo.
  */
 @Component({
   selector: 'cr-details-card',
@@ -48,7 +51,7 @@ import { areaIcon, capitalize, pension, years } from '../core/format';
           <p class="mt-0.5">{{ e.porque }}</p>
           @if (e.evidencia.length) {
             <ul class="mt-1 space-y-0.5 text-sm muted">
-              @for (x of e.evidencia.slice(0, 2); track $index) { <li>Dijiste: “{{ x.frase }}”</li> }
+              @for (x of e.evidencia.slice(0, 2); track $index) { <li>Dijiste: "{{ x.frase }}"</li> }
             </ul>
           }
           <p class="mt-1 text-xs muted">Es una interpretación de PathFinder a partir de lo que contaste, no una certeza.</p>
@@ -86,56 +89,92 @@ import { areaIcon, capitalize, pension, years } from '../core/format';
         </section>
       }
 
-      <!-- 5. detalles adicionales, plegados -->
+      <!-- 5. secciones complementarias: acordeones semánticos con button explícito -->
+
       @if (d.reality; as rc) {
-        <details class="group mt-3 rounded-xl border border-gray-200 dark:border-gray-700">
-          <summary class="flex min-h-11 cursor-pointer items-center px-3 font-semibold">Ventajas y desafíos</summary>
-          <div class="px-3 pb-3">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <div>
-                <p class="text-sm font-semibold text-alta dark:text-emerald-300">Ventajas</p>
-                <ul class="list-disc pl-5 text-sm">@for (x of rc.atractivo; track $index) { <li>{{ x }}</li> }</ul>
+        <div class="mt-3 rounded-xl border border-gray-200 dark:border-gray-700">
+          <!-- botón de control: semántico, con aria-expanded y aria-controls -->
+          <button type="button"
+                  class="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 font-semibold
+                         hover:bg-gray-50 focus-visible:outline-brand-600 dark:hover:bg-gray-800"
+                  [attr.aria-expanded]="openReality()"
+                  aria-controls="det-reality-body"
+                  (click)="openReality.set(!openReality())">
+            <span>{{ openReality() ? 'Ocultar ventajas y desafíos' : 'Ver ventajas y desafíos' }}</span>
+            <span aria-hidden="true" class="text-lg transition-transform duration-200"
+                  [class.rotate-180]="openReality()">⌄</span>
+          </button>
+          @if (openReality()) {
+            <div id="det-reality-body" class="px-3 pb-3">
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div>
+                  <p class="text-sm font-semibold text-alta dark:text-emerald-300">Ventajas</p>
+                  <ul class="list-disc pl-5 text-sm">@for (x of rc.atractivo; track $index) { <li>{{ x }}</li> }</ul>
+                </div>
+                <div>
+                  <p class="text-sm font-semibold text-media dark:text-amber-300">Desafíos</p>
+                  <ul class="list-disc pl-5 text-sm">@for (x of rc.desafiante; track $index) { <li>{{ x }}</li> }</ul>
+                </div>
               </div>
-              <div>
-                <p class="text-sm font-semibold text-media dark:text-amber-300">Desafíos</p>
-                <ul class="list-disc pl-5 text-sm">@for (x of rc.desafiante; track $index) { <li>{{ x }}</li> }</ul>
-              </div>
+              @if (rc.preguntas.length) { <p class="mt-2 text-sm"><strong>Pregúntate:</strong> {{ rc.preguntas[0] }}</p> }
+              <p class="mt-2 text-xs muted">{{ rc.nota }}</p>
             </div>
-            @if (rc.preguntas.length) { <p class="mt-2 text-sm"><strong>Pregúntate:</strong> {{ rc.preguntas[0] }}</p> }
-            <p class="mt-2 text-xs muted">{{ rc.nota }}</p>
-          </div>
-        </details>
+          }
+        </div>
       }
 
       @if (d.vida; as v) {
-        <details class="mt-2 rounded-xl border border-gray-200 dark:border-gray-700">
-          <summary class="flex min-h-11 cursor-pointer items-center px-3 font-semibold">Cómo suele ser el trabajo en esta área</summary>
-          <div class="px-3 pb-3 text-sm">
-            @if (v.dia) { <p><strong>Qué se hace:</strong> {{ v.dia }}</p> }
-            @if (v.problemas) { <p class="mt-1"><strong>Para qué sirve:</strong> {{ v.problemas }}</p> }
-            @if (v.personas) { <p class="mt-1"><strong>A quiénes suele gustarles:</strong> {{ v.personas }}</p> }
-            <p class="mt-2 text-xs muted">Descripción general del área, no de una institución ni de un puesto concreto.</p>
-          </div>
-        </details>
+        <div class="mt-2 rounded-xl border border-gray-200 dark:border-gray-700">
+          <button type="button"
+                  class="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 font-semibold
+                         hover:bg-gray-50 focus-visible:outline-brand-600 dark:hover:bg-gray-800"
+                  [attr.aria-expanded]="openVida()"
+                  aria-controls="det-vida-body"
+                  (click)="openVida.set(!openVida())">
+            <span>{{ openVida() ? 'Ocultar cómo es el trabajo' : 'Ver cómo es el trabajo' }}</span>
+            <span aria-hidden="true" class="text-lg transition-transform duration-200"
+                  [class.rotate-180]="openVida()">⌄</span>
+          </button>
+          @if (openVida()) {
+            <div id="det-vida-body" class="px-3 pb-3 text-sm">
+              @if (v.dia) { <p><strong>Qué se hace:</strong> {{ v.dia }}</p> }
+              @if (v.problemas) { <p class="mt-1"><strong>Para qué sirve:</strong> {{ v.problemas }}</p> }
+              @if (v.personas) { <p class="mt-1"><strong>A quiénes suele gustarles:</strong> {{ v.personas }}</p> }
+              <p class="mt-2 text-xs muted">Descripción general del área, no de una institución ni de un puesto concreto.</p>
+            </div>
+          }
+        </div>
       }
 
       @if (d.gps; as g) {
-        <details class="mt-2 rounded-xl border border-gray-200 dark:border-gray-700">
-          <summary class="flex min-h-11 cursor-pointer items-center px-3 font-semibold">Otras formas de llegar a «{{ g.meta.toLowerCase() }}»</summary>
-          <div class="px-3 pb-3">
-            <p class="text-xs muted">Opciones del catálogo que también llevan a ese tipo de trabajo:</p>
-            <ul class="mt-2 grid gap-2 sm:grid-cols-2">
-              @for (r of g.rutas; track r.letra) {
-                <li class="rounded-xl border border-gray-200 p-3 dark:border-gray-700">
-                  <p class="text-sm">{{ r.pasos.join(' → ') }}</p>
-                  @if (r.duracion || r.desde) {
-                    <p class="mt-1 text-xs muted">{{ r.duracion ?? '' }}{{ r.duracion && r.desde ? ' · ' : '' }}{{ r.desde ?? '' }}</p>
-                  }
-                </li>
-              }
-            </ul>
-          </div>
-        </details>
+        <div class="mt-2 rounded-xl border border-gray-200 dark:border-gray-700">
+          <button type="button"
+                  class="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl px-3 font-semibold
+                         hover:bg-gray-50 focus-visible:outline-brand-600 dark:hover:bg-gray-800"
+                  [attr.aria-expanded]="openGps()"
+                  aria-controls="det-gps-body"
+                  (click)="openGps.set(!openGps())">
+            <span>{{ openGps() ? 'Ocultar otras rutas para trabajar en ' + g.meta.toLowerCase()
+                               : 'Ver otras rutas para trabajar en ' + g.meta.toLowerCase() }}</span>
+            <span aria-hidden="true" class="text-lg transition-transform duration-200"
+                  [class.rotate-180]="openGps()">⌄</span>
+          </button>
+          @if (openGps()) {
+            <div id="det-gps-body" class="px-3 pb-3">
+              <p class="text-xs muted">Opciones del catálogo que también llevan a ese tipo de trabajo:</p>
+              <ul class="mt-2 grid gap-2 sm:grid-cols-2">
+                @for (r of g.rutas; track r.letra) {
+                  <li class="rounded-xl border border-gray-200 p-3 dark:border-gray-700">
+                    <p class="text-sm">{{ r.pasos.join(' → ') }}</p>
+                    @if (r.duracion || r.desde) {
+                      <p class="mt-1 text-xs muted">{{ r.duracion ?? '' }}{{ r.duracion && r.desde ? ' · ' : '' }}{{ r.desde ?? '' }}</p>
+                    }
+                  </li>
+                }
+              </ul>
+            </div>
+          }
+        </div>
       }
 
       @if (d.costo.costos_adicionales || d.becas || d.costo.ejemplos) {
@@ -157,4 +196,9 @@ export class DetailsCardComponent {
   protected readonly pension = pension;
   protected readonly years = years;
   protected readonly cap = capitalize;
+
+  /** Estado de cada acordeón: cerrado por defecto, independientes entre sí. */
+  readonly openReality = signal(false);
+  readonly openVida = signal(false);
+  readonly openGps = signal(false);
 }
