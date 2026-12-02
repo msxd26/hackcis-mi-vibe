@@ -116,6 +116,9 @@ export interface ChatResponse {
   aviso?: string;
   /** Modelo de Gemini que respondió (principal o respaldo). */
   modelo?: string;
+  /** Quién produjo ESTE turno y, si fueron las reglas, por qué (diagnóstico; sin datos personales). */
+  motor?: 'gemini' | 'reglas';
+  motivo?: 'diseño' | 'ia_desactivada' | 'fallback';
   /** «Lo que voy descubriendo de ti»: señales reales durante la conversación (nunca carreras). */
   senales: string[] | null;
 }

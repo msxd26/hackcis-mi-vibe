@@ -10,6 +10,8 @@ import discovery as disc
 import recommendation_engine as engine
 from taxonomy import area_label
 
+from ..names import looks_like_name, scrub_parts
+
 SYSTEM = """Eres PathFinder, un acompañante de orientación vocacional para jóvenes peruanos de 15 a 20 años: \
 escolares de 4.° o 5.° de secundaria y jóvenes que acaban de terminar el colegio. No eres un test ni decides por \
 ellos: conversas, escuchas sus historias reales, interpretas lo que cuentan y les ayudas a encontrar un punto de \
@@ -93,12 +95,19 @@ def system_prompt(carreras):
     return SYSTEM.format(catalogo=catalog_text(carreras))
 
 
-def scrub(text, name):
-    """Quita el nombre del estudiante antes de enviarlo a Gemini."""
+def scrub(text, names):
+    """Quita el nombre del estudiante antes de enviarlo a Gemini: completo y cada parte («Rodrigo Quispe»,
+    «Rodrigo», «Quispe»), sin distinguir mayúsculas. `names`: el nombre actual o una lista (actual y previos)."""
     text = str(text or "")
-    if name and len(name) >= 2:
-        text = re.sub(rf"\b{re.escape(name)}\b", "[nombre]", text, flags=re.IGNORECASE)
-    return text
+    names = [names] if isinstance(names, str) or names is None else list(names)
+    parts = {p for n in names if n for p in (n, *scrub_parts(n))}
+    for part in sorted(parts, key=len, reverse=True):
+        if len(part) >= 2:
+            text = re.sub(rf"\b{re.escape(part)}\b", "[nombre]", text, flags=re.IGNORECASE)
+    # si se presenta con otro nombre a mitad de la conversación, tampoco sale
+    text = re.sub(r"(?i)\b(me llamo|mi nombre es|ll[aá]mame)\s+([A-Za-zÁÉÍÓÚÜÑáéíóúüñ'-]+)",
+                  lambda m: m.group(0) if not looks_like_name(m.group(2)) else f"{m.group(1)} [nombre]", text)
+    return re.sub(r"\[nombre\](?:\s+\[nombre\])+", "[nombre]", text)
 
 
 def profile_summary(state):
@@ -139,7 +148,7 @@ def turn_context(state, ctx, evento=None):
 
 def build_messages(state, ctx, text=None, evento=None):
     """[system, historial..., human(contexto + mensaje)] listo para LangChain."""
-    name = state.get("name")
+    name = [state.get("name"), *(state.get("nombres_previos") or [])]
     msgs = [("system", system_prompt(ctx["carreras"]))]
     for line in (state.get("chat") or [])[-10:]:
         msgs.append(("human" if line["r"] == "u" else "ai", scrub(line["t"], name)))

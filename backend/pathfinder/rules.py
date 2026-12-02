@@ -12,6 +12,7 @@ from schema import CURSOS
 from taxonomy import AREA_EXAMPLES, area_label, detect_areas, detect_courses, detect_strengths, is_dont_know
 from textutil import contains_any, normalize, to_number
 
+from .names import asks_something, explicit_name_change, parse_name
 from .payloads import (_budget_note, _career, _comparison_data, _profile_example, details_payload,
                        discovery_payload, family_card, family_options, family_summary, live_signals, roadmap,
                        sobremesa_form, sobremesa_result)
@@ -413,6 +414,8 @@ def handle(state, message=None, action=None, value=None, ctx=None):
         prev = BACK.get(state["phase"], state["phase"])
         return _resp(state, ask(state, prev, ctx, prefix="Volvamos un paso."), ctx)
 
+    if text and not action and wants_name_change(state, text):
+        return _resp(state, change_name(state, text), ctx)
     if text and state["phase"] not in ("ask_name", "ask_age"):
         out += concern_messages(state, detect_concerns(text), ctx, text)
 
@@ -421,6 +424,30 @@ def handle(state, message=None, action=None, value=None, ctx=None):
     elif text:
         out += _handle_text(state, text, ctx, had_concern=bool(out))
     return _resp(state, out, ctx)
+
+
+def _set_phase(state, phase):
+    state["phase"] = phase
+    return []
+
+
+def wants_name_change(state, text):
+    """Pide explícitamente que lo llamemos distinto («me llamo…», «llámame…») después de haber dado su nombre."""
+    if state.get("phase") in ("welcome", "ask_name") or not state.get("name"):
+        return False
+    new = explicit_name_change(text)
+    return bool(new) and new != state["name"]
+
+
+def change_name(state, text):
+    # el nombre anterior se recuerda solo para seguir ocultándolo al armar las solicitudes a Gemini
+    state["nombres_previos"] = [*(state.get("nombres_previos") or []), state["name"]][-3:]
+    state["name"] = explicit_name_change(text)
+    out = [msg(f"¡Listo! Desde ahora te llamo {state['name']}. Sigamos donde estábamos.")]
+    q = (state.get("current_q") or {}).get("text")
+    if state["phase"] in ("explore", "add_more") and q:
+        out.append(msg(q))
+    return out
 
 
 def _resp(state, messages, ctx=None):
@@ -564,14 +591,25 @@ def _handle_text(state, text, ctx, had_concern=False):
     cfg = ctx["cfg"]
 
     if phase == "welcome":
+        # si ya se presentó («Hola, soy Rodrigo») no se le vuelve a preguntar; si no lo dijo claro, se pregunta
+        name = parse_name(text, allow_bare=False)
+        if name:
+            state["name"] = name
+            return ask(state, "ask_age", ctx)
+        if asks_something(text):
+            return [msg("¡Claro! Enseguida vemos tu duda. Antes, para conocerte: ¿cómo te llamas?")] \
+                + _set_phase(state, "ask_name")
         return ask(state, "ask_name", ctx)
 
     if phase == "ask_name":
-        name = re.sub(r"^(hola[,!.\s]*)?(me llamo|mi nombre es|soy)\s+", "", text, flags=re.I).strip(" .!")
-        name = name.split()[0] if name else ""
-        if len(name) < 2 or len(name) > 30 or not re.match(r"^[A-Za-zÁÉÍÓÚÑáéíóúñü'-]+$", name):
-            return [msg("¿Me dices tu nombre? Debe tener al menos 2 letras 🙂")]
-        state["name"] = name.capitalize()
+        name = parse_name(text)
+        if not name:
+            if asks_something(text):
+                return [msg("¡Claro! Enseguida vemos tu duda. Antes, ¿cómo te llamas? Escribe solo tu nombre, "
+                            "por ejemplo: Rodrigo.")]
+            return [msg("No estoy seguro de haber entendido tu nombre 🙂. ¿Cómo te llamo? Escribe solo tu nombre, "
+                        "por ejemplo: Rodrigo o Ana María.")]
+        state["name"] = name
         return ask(state, "ask_age", ctx)
 
     if phase in ("ask_age", "age_out"):
